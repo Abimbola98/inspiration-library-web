@@ -1,0 +1,36 @@
+/*
+ * Global Styles
+ * 
+ * The @tailwind directives inject Tailwind's styles:
+ * - base: CSS reset and base element styles
+ * - components: component classes (we're not using many)
+ * - utilities: all the utility classes like p-4, text-white, etc.
+ */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/*
+ * Custom global styles go here.
+ * Keep this minimal - prefer Tailwind utility classes in components.
+ */
+
+/* Smooth scrolling for the whole page */
+html {
+  scroll-behavior: smooth;
+}
+
+/* Dark background by default - easier on the eyes for image browsing */
+body {
+  @apply bg-neutral-950 text-white;
+}
+
+/* Hide scrollbar but keep functionality (optional, remove if you prefer visible scrollbar) */
+.hide-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}

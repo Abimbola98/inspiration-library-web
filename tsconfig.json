@@ -1,0 +1,53 @@
+{
+  "compilerOptions": {
+    // Use modern JavaScript features
+    "target": "ES2017",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    
+    // Allow JavaScript files alongside TypeScript
+    "allowJs": true,
+    
+    // Skip type checking of node_modules (faster builds)
+    "skipLibCheck": true,
+    
+    // Strict type checking - catches more bugs
+    "strict": true,
+    
+    // Don't emit compiled files (Next.js handles this)
+    "noEmit": true,
+    
+    // Support ES modules
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    
+    // Allow importing JSON files
+    "resolveJsonModule": true,
+    
+    // Each file is treated as a separate module
+    "isolatedModules": true,
+    
+    // Preserve JSX for Next.js to handle
+    "jsx": "preserve",
+    
+    // Enable incremental compilation (faster rebuilds)
+    "incremental": true,
+    
+    // Use Next.js plugin for better integration
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    
+    // Path aliases - @ maps to src/
+    // So you can write: import { something } from '@/components/Something'
+    // Instead of: import { something } from '../../../components/Something'
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
+  "exclude": ["node_modules"]
+}

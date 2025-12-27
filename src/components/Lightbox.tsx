@@ -1,0 +1,447 @@
+'use client';
+
+/**
+ * Lightbox Component
+ * 
+ * View and edit image metadata including:
+ * - Filename
+ * - Artist
+ * - Notes
+ * - Four tag categories: Subjects, Techniques, Sources, Genres
+ */
+
+import { useEffect, useCallback, useState } from 'react';
+import { supabase, Image } from '@/lib/supabase';
+import TagInput from './TagInput';
+import CollectionsPanel from './CollectionsPanel';
+
+type LightboxProps = {
+  image: Image;
+  onClose: () => void;
+  onUpdate?: (updatedImage: Image) => void;
+};
+
+export default function Lightbox({ image, onClose, onUpdate }: LightboxProps) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [showCollections, setShowCollections] = useState(false);
+  
+  // Form state
+  const [filename, setFilename] = useState(image.filename || '');
+  const [artist, setArtist] = useState(image.artist || '');
+  const [notes, setNotes] = useState(image.notes || '');
+  const [subjects, setSubjects] = useState<string[]>([]);
+  const [techniques, setTechniques] = useState<string[]>([]);
+  const [sources, setSources] = useState<string[]>([]);
+  const [genres, setGenres] = useState<string[]>([]);
+  
+  // Loading states
+  const [loading, setLoading] = useState(false);
+  const [tagsLoading, setTagsLoading] = useState(true);
+
+  // Fetch existing tags on mount
+  useEffect(() => {
+    async function fetchImageTags() {
+      setTagsLoading(true);
+      
+      const [
+        { data: subjectData },
+        { data: techniqueData },
+        { data: sourceData },
+        { data: genreData }
+      ] = await Promise.all([
+        supabase
+          .from('image_subjects')
+          .select('subject_id, subjects(name)')
+          .eq('image_id', image.id),
+        supabase
+          .from('image_techniques')
+          .select('technique_id, techniques(name)')
+          .eq('image_id', image.id),
+        supabase
+          .from('image_sources')
+          .select('source_id, sources(name)')
+          .eq('image_id', image.id),
+        supabase
+          .from('image_genres')
+          .select('genre_id, genres(name)')
+          .eq('image_id', image.id),
+      ]);
+      
+      setSubjects(subjectData?.map((row: any) => row.subjects?.name).filter(Boolean) || []);
+      setTechniques(techniqueData?.map((row: any) => row.techniques?.name).filter(Boolean) || []);
+      setSources(sourceData?.map((row: any) => row.sources?.name).filter(Boolean) || []);
+      setGenres(genreData?.map((row: any) => row.genres?.name).filter(Boolean) || []);
+      
+      setTagsLoading(false);
+    }
+    
+    fetchImageTags();
+  }, [image.id]);
+
+  // Escape key to close (only if not editing)
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !isEditing) {
+        onClose();
+      }
+    },
+    [onClose, isEditing]
+  );
+
+  useEffect(() => {
+    document.addEventListener('keydown', handleKeyDown);
+    document.body.style.overflow = 'hidden';
+    
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.body.style.overflow = 'unset';
+    };
+  }, [handleKeyDown]);
+
+  // Save changes
+  async function handleSave() {
+    setLoading(true);
+    
+    try {
+      // Update main image record
+      const { error: updateError } = await supabase
+        .from('images')
+        .update({
+          filename: filename || image.filename,
+          artist: artist || null,
+          notes: notes || null,
+        })
+        .eq('id', image.id);
+      
+      if (updateError) throw updateError;
+
+      // Helper to update tag associations
+      async function updateTags(
+        tableName: string,
+        tagTableName: string,
+        idColumn: string,
+        tags: string[]
+      ) {
+        await supabase.from(tableName).delete().eq('image_id', image.id);
+        
+        if (tags.length > 0) {
+          const { data: tagRecords } = await supabase
+            .from(tagTableName)
+            .select('id, name')
+            .in('name', tags);
+          
+          if (tagRecords && tagRecords.length > 0) {
+            const inserts = tagRecords.map((t) => ({
+              image_id: image.id,
+              [idColumn]: t.id,
+            }));
+            await supabase.from(tableName).insert(inserts);
+          }
+        }
+      }
+
+      await Promise.all([
+        updateTags('image_subjects', 'subjects', 'subject_id', subjects),
+        updateTags('image_techniques', 'techniques', 'technique_id', techniques),
+        updateTags('image_sources', 'sources', 'source_id', sources),
+        updateTags('image_genres', 'genres', 'genre_id', genres),
+      ]);
+
+      if (onUpdate) {
+        onUpdate({
+          ...image,
+          filename: filename || image.filename,
+          artist: artist || null,
+          notes: notes || null,
+        });
+      }
+
+      setIsEditing(false);
+    } catch (error) {
+      console.error('Error saving:', error);
+      alert('Failed to save changes');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function handleCancel() {
+    setFilename(image.filename || '');
+    setArtist(image.artist || '');
+    setNotes(image.notes || '');
+    setIsEditing(false);
+  }
+
+  async function handleDownload() {
+    try {
+      const response = await fetch(image.r2_url);
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename || image.filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (error) {
+      console.error('Download failed:', error);
+    }
+  }
+
+  // Tag display colors
+  const tagColors = {
+    subjects: 'bg-blue-900/50 text-blue-300',
+    techniques: 'bg-purple-900/50 text-purple-300',
+    sources: 'bg-green-900/50 text-green-300',
+    genres: 'bg-orange-900/50 text-orange-300',
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+      onClick={isEditing ? undefined : onClose}
+    >
+      <div
+        className="relative max-w-6xl max-h-[90vh] w-full flex flex-col md:flex-row gap-6 bg-neutral-900 rounded-xl overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Close button */}
+        <button
+          onClick={onClose}
+          className="absolute top-4 right-4 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
+          aria-label="Close"
+        >
+          <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          </svg>
+        </button>
+
+        {/* Image */}
+        <div className="flex-1 flex items-center justify-center bg-black min-h-[300px]">
+          <img
+            src={image.r2_url}
+            alt={filename}
+            className="max-h-[70vh] md:max-h-[85vh] max-w-full object-contain"
+          />
+        </div>
+
+        {/* Details panel */}
+        <div className="flex-shrink-0 w-full md:w-96 p-6 overflow-y-auto max-h-[90vh]">
+          <div className="flex items-center justify-between mb-4">
+            {isEditing ? (
+              <input
+                type="text"
+                value={filename}
+                onChange={(e) => setFilename(e.target.value)}
+                className="flex-1 text-lg font-medium text-white bg-neutral-800 border border-neutral-700 rounded px-2 py-1 mr-2 focus:outline-none focus:border-neutral-500"
+              />
+            ) : (
+              <h2 className="text-lg font-medium text-white truncate pr-4">
+                {filename}
+              </h2>
+            )}
+            {!isEditing && (
+              <button
+                onClick={() => setIsEditing(true)}
+                className="text-sm text-blue-400 hover:text-blue-300 whitespace-nowrap"
+              >
+                Edit
+              </button>
+            )}
+          </div>
+
+          {isEditing ? (
+            /* Edit Mode */
+            <div className="space-y-4">
+              <div>
+                <label className="text-neutral-400 text-sm block mb-1">Artist</label>
+                <input
+                  type="text"
+                  value={artist}
+                  onChange={(e) => setArtist(e.target.value)}
+                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-neutral-500"
+                  placeholder="Artist name"
+                />
+              </div>
+
+              <div>
+                <label className="text-neutral-400 text-sm block mb-1">Subjects</label>
+                <TagInput
+                  category="subjects"
+                  selectedTags={subjects}
+                  onChange={setSubjects}
+                  placeholder="Solo Portrait, Group Portrait..."
+                />
+              </div>
+
+              <div>
+                <label className="text-neutral-400 text-sm block mb-1">Techniques</label>
+                <TagInput
+                  category="techniques"
+                  selectedTags={techniques}
+                  onChange={setTechniques}
+                  placeholder="Camera Below, Camera Above..."
+                />
+              </div>
+
+              <div>
+                <label className="text-neutral-400 text-sm block mb-1">Sources</label>
+                <TagInput
+                  category="sources"
+                  selectedTags={sources}
+                  onChange={setSources}
+                  placeholder="Manga, Anime, Museum..."
+                />
+              </div>
+
+              <div>
+                <label className="text-neutral-400 text-sm block mb-1">Genres</label>
+                <TagInput
+                  category="genres"
+                  selectedTags={genres}
+                  onChange={setGenres}
+                  placeholder="Sports, Music, Events..."
+                />
+              </div>
+
+              <div>
+                <label className="text-neutral-400 text-sm block mb-1">Notes</label>
+                <textarea
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  rows={3}
+                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-neutral-500 resize-none"
+                  placeholder="What I like about this, ideas to try..."
+                />
+              </div>
+
+              <div className="flex gap-2 pt-2">
+                <button
+                  onClick={handleSave}
+                  disabled={loading}
+                  className="flex-1 py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors disabled:opacity-50"
+                >
+                  {loading ? 'Saving...' : 'Save'}
+                </button>
+                <button
+                  onClick={handleCancel}
+                  disabled={loading}
+                  className="flex-1 py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          ) : (
+            /* View Mode */
+            <div className="space-y-4 text-sm">
+              {artist && (
+                <div>
+                  <span className="text-neutral-400 block mb-1">Artist</span>
+                  <span className="text-white">{artist}</span>
+                </div>
+              )}
+
+              {tagsLoading ? (
+                <div className="text-neutral-500">Loading tags...</div>
+              ) : (
+                <>
+                  {subjects.length > 0 && (
+                    <div>
+                      <span className="text-neutral-400 block mb-1">Subjects</span>
+                      <div className="flex flex-wrap gap-1">
+                        {subjects.map((tag) => (
+                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.subjects}`}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {techniques.length > 0 && (
+                    <div>
+                      <span className="text-neutral-400 block mb-1">Techniques</span>
+                      <div className="flex flex-wrap gap-1">
+                        {techniques.map((tag) => (
+                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.techniques}`}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {sources.length > 0 && (
+                    <div>
+                      <span className="text-neutral-400 block mb-1">Sources</span>
+                      <div className="flex flex-wrap gap-1">
+                        {sources.map((tag) => (
+                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.sources}`}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {genres.length > 0 && (
+                    <div>
+                      <span className="text-neutral-400 block mb-1">Genres</span>
+                      <div className="flex flex-wrap gap-1">
+                        {genres.map((tag) => (
+                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.genres}`}>
+                            {tag}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {notes && (
+                <div>
+                  <span className="text-neutral-400 block mb-1">Notes</span>
+                  <p className="text-white whitespace-pre-wrap">{notes}</p>
+                </div>
+              )}
+
+              {!artist && !notes && subjects.length === 0 && techniques.length === 0 && sources.length === 0 && genres.length === 0 && !tagsLoading && (
+                <p className="text-neutral-500 italic">
+                  No metadata yet. Click Edit to add tags and notes.
+                </p>
+              )}
+
+              <button
+                onClick={handleDownload}
+                className="mt-4 w-full py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors"
+              >
+                Download
+              </button>
+
+              <button
+                onClick={() => setShowCollections(true)}
+                className="mt-2 w-full py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors flex items-center justify-center gap-2"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                </svg>
+                Add to Collection
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Collections Panel */}
+      <CollectionsPanel
+        isOpen={showCollections}
+        onClose={() => setShowCollections(false)}
+        imageIdsToAdd={[image.id]}
+        onAddComplete={() => setShowCollections(false)}
+      />
+    </div>
+  );
+}

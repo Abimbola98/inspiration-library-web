@@ -1,0 +1,281 @@
+'use client';
+
+/**
+ * CollectionsPanel Component
+ * 
+ * Slide-out panel for managing collections/moodboards.
+ * - View all collections
+ * - Create new collections
+ * - Add images to collections
+ */
+
+import { useState, useEffect } from 'react';
+import { supabase, Collection } from '@/lib/supabase';
+
+type CollectionsPanelProps = {
+  isOpen: boolean;
+  onClose: () => void;
+  // If provided, we're adding these images to a collection
+  imageIdsToAdd?: string[];
+  onAddComplete?: () => void;
+};
+
+export default function CollectionsPanel({
+  isOpen,
+  onClose,
+  imageIdsToAdd,
+  onAddComplete,
+}: CollectionsPanelProps) {
+  const [collections, setCollections] = useState<Collection[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [creating, setCreating] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [addingTo, setAddingTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      fetchCollections();
+    }
+  }, [isOpen]);
+
+  async function fetchCollections() {
+    setLoading(true);
+    
+    // Fetch collections with image count
+    const { data: collectionsData, error } = await supabase
+      .from('collections')
+      .select(`
+        *,
+        collection_images(count)
+      `)
+      .order('updated_at', { ascending: false });
+
+    if (error) {
+      console.error('Error fetching collections:', error);
+      setLoading(false);
+      return;
+    }
+
+    // Get cover images
+    const collectionsWithCovers = await Promise.all(
+      (collectionsData || []).map(async (col: any) => {
+        let coverUrl = null;
+        if (col.cover_image_id) {
+          const { data: coverImage } = await supabase
+            .from('images')
+            .select('r2_url')
+            .eq('id', col.cover_image_id)
+            .single();
+          coverUrl = coverImage?.r2_url;
+        } else {
+          // Get first image in collection as cover
+          const { data: firstImage } = await supabase
+            .from('collection_images')
+            .select('image_id, images(r2_url)')
+            .eq('collection_id', col.id)
+            .limit(1)
+            .single();
+          coverUrl = (firstImage as any)?.images?.r2_url;
+        }
+        
+        return {
+          ...col,
+          cover_image_url: coverUrl,
+          image_count: col.collection_images?.[0]?.count || 0,
+        };
+      })
+    );
+
+    setCollections(collectionsWithCovers);
+    setLoading(false);
+  }
+
+  async function createCollection() {
+    if (!newName.trim()) return;
+    
+    setCreating(true);
+    
+    const { data, error } = await supabase
+      .from('collections')
+      .insert({ name: newName.trim() })
+      .select()
+      .single();
+
+    if (error) {
+      console.error('Error creating collection:', error);
+      alert('Failed to create collection');
+    } else {
+      setNewName('');
+      // If we have images to add, add them to the new collection
+      if (imageIdsToAdd && imageIdsToAdd.length > 0 && data) {
+        await addImagesToCollection(data.id);
+      } else {
+        fetchCollections();
+      }
+    }
+    
+    setCreating(false);
+  }
+
+  async function addImagesToCollection(collectionId: string) {
+    if (!imageIdsToAdd || imageIdsToAdd.length === 0) return;
+    
+    setAddingTo(collectionId);
+    
+    const inserts = imageIdsToAdd.map((imageId) => ({
+      collection_id: collectionId,
+      image_id: imageId,
+    }));
+
+    const { error } = await supabase
+      .from('collection_images')
+      .upsert(inserts, {
+        onConflict: 'collection_id,image_id',
+        ignoreDuplicates: true,
+      });
+
+    if (error) {
+      console.error('Error adding to collection:', error);
+      alert('Failed to add to collection');
+    } else {
+      onAddComplete?.();
+      fetchCollections();
+    }
+    
+    setAddingTo(null);
+  }
+
+  async function deleteCollection(collectionId: string) {
+    if (!confirm('Delete this collection? Images will not be deleted.')) return;
+    
+    const { error } = await supabase
+      .from('collections')
+      .delete()
+      .eq('id', collectionId);
+
+    if (error) {
+      console.error('Error deleting collection:', error);
+      alert('Failed to delete collection');
+    } else {
+      fetchCollections();
+    }
+  }
+
+  if (!isOpen) return null;
+
+  const isAddMode = imageIdsToAdd && imageIdsToAdd.length > 0;
+
+  return (
+    <div className="fixed inset-0 z-50 flex justify-end">
+      {/* Backdrop */}
+      <div 
+        className="absolute inset-0 bg-black/50"
+        onClick={onClose}
+      />
+      
+      {/* Panel */}
+      <div className="relative w-full max-w-md bg-neutral-900 h-full overflow-y-auto">
+        {/* Header */}
+        <div className="sticky top-0 bg-neutral-900 border-b border-neutral-800 p-4 flex items-center justify-between">
+          <h2 className="text-lg font-medium text-white">
+            {isAddMode ? `Add ${imageIdsToAdd.length} image${imageIdsToAdd.length > 1 ? 's' : ''} to...` : 'Collections'}
+          </h2>
+          <button
+            onClick={onClose}
+            className="p-2 hover:bg-neutral-800 rounded-lg transition-colors"
+          >
+            <svg className="w-5 h-5 text-neutral-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+        </div>
+
+        {/* Create new collection */}
+        <div className="p-4 border-b border-neutral-800">
+          <div className="flex gap-2">
+            <input
+              type="text"
+              value={newName}
+              onChange={(e) => setNewName(e.target.value)}
+              placeholder="New collection name..."
+              className="flex-1 px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-neutral-500"
+              onKeyDown={(e) => e.key === 'Enter' && createCollection()}
+            />
+            <button
+              onClick={createCollection}
+              disabled={creating || !newName.trim()}
+              className="px-4 py-2 bg-white text-black rounded-lg text-sm font-medium hover:bg-neutral-200 disabled:opacity-50 transition-colors"
+            >
+              {creating ? '...' : 'Create'}
+            </button>
+          </div>
+        </div>
+
+        {/* Collections list */}
+        <div className="p-4">
+          {loading ? (
+            <div className="text-neutral-500 text-center py-8">Loading...</div>
+          ) : collections.length === 0 ? (
+            <div className="text-neutral-500 text-center py-8">
+              No collections yet. Create one above.
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {collections.map((collection) => (
+                <div
+                  key={collection.id}
+                  className="flex items-center gap-3 p-3 bg-neutral-800 rounded-lg group"
+                >
+                  {/* Cover image */}
+                  <div className="w-16 h-16 rounded bg-neutral-700 overflow-hidden flex-shrink-0">
+                    {collection.cover_image_url ? (
+                      <img
+                        src={collection.cover_image_url}
+                        alt=""
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex items-center justify-center">
+                        <svg className="w-6 h-6 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+                        </svg>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Info */}
+                  <div className="flex-1 min-w-0">
+                    <h3 className="text-white font-medium truncate">{collection.name}</h3>
+                    <p className="text-neutral-400 text-sm">
+                      {collection.image_count} image{collection.image_count !== 1 ? 's' : ''}
+                    </p>
+                  </div>
+
+                  {/* Actions */}
+                  {isAddMode ? (
+                    <button
+                      onClick={() => addImagesToCollection(collection.id)}
+                      disabled={addingTo === collection.id}
+                      className="px-3 py-1.5 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50 transition-colors"
+                    >
+                      {addingTo === collection.id ? 'Adding...' : 'Add'}
+                    </button>
+                  ) : (
+                    <button
+                      onClick={() => deleteCollection(collection.id)}
+                      className="p-2 text-neutral-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-all"
+                    >
+                      <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                      </svg>
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
