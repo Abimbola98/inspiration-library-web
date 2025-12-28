@@ -8,6 +8,7 @@
  * - Four tag category filters: Subjects, Techniques, Sources, Genres
  * - AND/OR toggle
  * - Shuffle button
+ * - Ability to create new tags from filter dropdowns
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -42,7 +43,10 @@ type TagDropdownProps = {
 function TagDropdown({ label, category, selected, onToggle, colorClass, badgeClass }: TagDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [allTags, setAllTags] = useState<string[]>([]);
+  const [searchValue, setSearchValue] = useState('');
+  const [isCreating, setIsCreating] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     async function fetchTags() {
@@ -56,11 +60,62 @@ function TagDropdown({ label, category, selected, onToggle, colorClass, badgeCla
     function handleClickOutside(e: MouseEvent) {
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setIsOpen(false);
+        setSearchValue('');
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Focus input when dropdown opens
+  useEffect(() => {
+    if (isOpen && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [isOpen]);
+
+  // Filter tags based on search
+  const filteredTags = searchValue
+    ? allTags.filter((tag) => tag.toLowerCase().includes(searchValue.toLowerCase()))
+    : allTags;
+
+  // Check if search value is a new tag
+  const trimmedSearch = searchValue.trim();
+  const isNewTag = trimmedSearch && !allTags.some((tag) => tag.toLowerCase() === trimmedSearch.toLowerCase());
+
+  async function handleCreateTag() {
+    if (!trimmedSearch || isCreating) return;
+    
+    setIsCreating(true);
+    
+    try {
+      const { error } = await supabase.from(category).insert({ name: trimmedSearch });
+      
+      if (error) {
+        console.error('Error creating tag:', error);
+        return;
+      }
+      
+      // Add to local list and select it
+      setAllTags((prev) => [...prev, trimmedSearch].sort());
+      onToggle(trimmedSearch);
+      setSearchValue('');
+    } catch (error) {
+      console.error('Error creating tag:', error);
+    } finally {
+      setIsCreating(false);
+    }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent) {
+    if (e.key === 'Enter' && isNewTag) {
+      e.preventDefault();
+      handleCreateTag();
+    } else if (e.key === 'Escape') {
+      setIsOpen(false);
+      setSearchValue('');
+    }
+  }
 
   return (
     <div ref={ref} className="relative">
@@ -81,33 +136,65 @@ function TagDropdown({ label, category, selected, onToggle, colorClass, badgeCla
       </button>
       
       {isOpen && (
-        <div className="absolute top-full left-0 mt-1 w-56 max-h-64 overflow-y-auto bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30">
-          {allTags.length === 0 ? (
-            <div className="px-3 py-2 text-neutral-500 text-sm">No {label.toLowerCase()} yet</div>
-          ) : (
-            allTags.map((tag) => (
+        <div className="absolute top-full left-0 mt-1 w-56 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden">
+          {/* Search input */}
+          <div className="p-2 border-b border-neutral-700">
+            <input
+              ref={inputRef}
+              type="text"
+              value={searchValue}
+              onChange={(e) => setSearchValue(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={`Search or create ${label.toLowerCase()}...`}
+              className="w-full px-2 py-1.5 bg-neutral-700 border border-neutral-600 rounded text-white text-sm placeholder-neutral-400 focus:outline-none focus:border-neutral-500"
+            />
+          </div>
+          
+          {/* Tag list */}
+          <div className="max-h-52 overflow-y-auto">
+            {/* Create new tag option */}
+            {isNewTag && (
               <button
-                key={tag}
-                onClick={() => onToggle(tag)}
-                className={`w-full px-3 py-2 text-left text-sm hover:bg-neutral-700 flex items-center gap-2 ${
-                  selected.includes(tag) ? 'text-white' : 'text-neutral-300'
-                }`}
+                onClick={handleCreateTag}
+                disabled={isCreating}
+                className="w-full px-3 py-2 text-left text-sm hover:bg-neutral-700 text-blue-400 flex items-center gap-2 border-b border-neutral-700"
               >
-                <span
-                  className={`w-4 h-4 rounded border flex items-center justify-center ${
-                    selected.includes(tag) ? badgeClass + ' border-transparent' : 'border-neutral-600'
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                </svg>
+                {isCreating ? 'Creating...' : `Create "${trimmedSearch}"`}
+              </button>
+            )}
+            
+            {filteredTags.length === 0 && !isNewTag ? (
+              <div className="px-3 py-2 text-neutral-500 text-sm">
+                {searchValue ? 'No matches found' : `No ${label.toLowerCase()} yet`}
+              </div>
+            ) : (
+              filteredTags.map((tag) => (
+                <button
+                  key={tag}
+                  onClick={() => onToggle(tag)}
+                  className={`w-full px-3 py-2 text-left text-sm hover:bg-neutral-700 flex items-center gap-2 ${
+                    selected.includes(tag) ? 'text-white' : 'text-neutral-300'
                   }`}
                 >
-                  {selected.includes(tag) && (
-                    <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
-                </span>
-                {tag}
-              </button>
-            ))
-          )}
+                  <span
+                    className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${
+                      selected.includes(tag) ? badgeClass + ' border-transparent' : 'border-neutral-600'
+                    }`}
+                  >
+                    {selected.includes(tag) && (
+                      <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                      </svg>
+                    )}
+                  </span>
+                  {tag}
+                </button>
+              ))
+            )}
+          </div>
         </div>
       )}
     </div>
