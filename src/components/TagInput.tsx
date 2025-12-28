@@ -26,6 +26,9 @@ type TagInputProps = {
   
   // Optional placeholder text
   placeholder?: string;
+  
+  // Whether to open dropdown upward (for bottom-positioned panels)
+  dropUp?: boolean;
 };
 
 export default function TagInput({
@@ -33,6 +36,7 @@ export default function TagInput({
   selectedTags,
   onChange,
   placeholder = 'Add tags...',
+  dropUp = false,
 }: TagInputProps) {
   // The current text in the input field
   const [inputValue, setInputValue] = useState('');
@@ -169,6 +173,11 @@ export default function TagInput({
     }
   }
 
+  // Dropdown position classes
+  const dropdownPositionClasses = dropUp
+    ? 'bottom-full mb-1' // Opens upward
+    : 'top-full mt-1';   // Opens downward (default)
+
   return (
     <div ref={containerRef} className="relative">
       {/* Selected tags as chips */}
@@ -209,7 +218,7 @@ export default function TagInput({
 
       {/* Suggestions dropdown */}
       {isOpen && (suggestions.length > 0 || (inputValue.trim() && !allTags.includes(inputValue.trim()))) && (
-        <div className="absolute z-10 w-full mt-1 bg-neutral-800 border border-neutral-700 rounded-lg shadow-lg max-h-48 overflow-y-auto">
+        <div className={`absolute z-50 w-full ${dropdownPositionClasses} bg-neutral-800 border border-neutral-700 rounded-lg shadow-lg max-h-48 overflow-y-auto`}>
           {suggestions.map((suggestion, index) => (
             <button
               key={suggestion}

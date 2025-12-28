@@ -206,19 +206,19 @@ export default function Lightbox({ image, onClose, onUpdate }: LightboxProps) {
         className="relative max-w-6xl max-h-[90vh] w-full flex flex-col md:flex-row gap-6 bg-neutral-900 rounded-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Close button */}
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
-          aria-label="Close"
-        >
-          <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-          </svg>
-        </button>
-
-        {/* Image */}
-        <div className="flex-1 flex items-center justify-center bg-black min-h-[300px]">
+        {/* Image container with close button inside */}
+        <div className="relative flex-1 flex items-center justify-center bg-black min-h-[300px]">
+          {/* Close button - now inside image area only */}
+          <button
+            onClick={onClose}
+            className="absolute top-4 right-4 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
+            aria-label="Close"
+          >
+            <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+            </svg>
+          </button>
+          
           <img
             src={image.r2_url}
             alt={filename}
@@ -228,23 +228,24 @@ export default function Lightbox({ image, onClose, onUpdate }: LightboxProps) {
 
         {/* Details panel */}
         <div className="flex-shrink-0 w-full md:w-96 p-6 overflow-y-auto max-h-[90vh]">
-          <div className="flex items-center justify-between mb-4">
+          {/* Header with filename and edit button */}
+          <div className="flex items-start justify-between gap-2 mb-4">
             {isEditing ? (
               <input
                 type="text"
                 value={filename}
                 onChange={(e) => setFilename(e.target.value)}
-                className="flex-1 text-lg font-medium text-white bg-neutral-800 border border-neutral-700 rounded px-2 py-1 mr-2 focus:outline-none focus:border-neutral-500"
+                className="flex-1 text-lg font-medium text-white bg-neutral-800 border border-neutral-700 rounded px-2 py-1 focus:outline-none focus:border-neutral-500"
               />
             ) : (
-              <h2 className="text-lg font-medium text-white truncate pr-4">
+              <h2 className="text-lg font-medium text-white break-words flex-1">
                 {filename}
               </h2>
             )}
             {!isEditing && (
               <button
                 onClick={() => setIsEditing(true)}
-                className="text-sm text-blue-400 hover:text-blue-300 whitespace-nowrap"
+                className="text-sm text-blue-400 hover:text-blue-300 whitespace-nowrap flex-shrink-0"
               >
                 Edit
               </button>

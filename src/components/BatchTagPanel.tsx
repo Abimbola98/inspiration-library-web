@@ -135,6 +135,7 @@ export default function BatchTagPanel({
               selectedTags={subjects}
               onChange={setSubjects}
               placeholder="Add subjects..."
+              dropUp
             />
           </div>
 
@@ -146,6 +147,7 @@ export default function BatchTagPanel({
               selectedTags={techniques}
               onChange={setTechniques}
               placeholder="Add techniques..."
+              dropUp
             />
           </div>
 
@@ -157,6 +159,7 @@ export default function BatchTagPanel({
               selectedTags={sources}
               onChange={setSources}
               placeholder="Add sources..."
+              dropUp
             />
           </div>
 
@@ -168,6 +171,7 @@ export default function BatchTagPanel({
               selectedTags={genres}
               onChange={setGenres}
               placeholder="Add genres..."
+              dropUp
             />
           </div>
 
