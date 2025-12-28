@@ -7,7 +7,7 @@
  * - Filename
  * - Artist
  * - Notes
- * - Four tag categories: Subjects, Techniques, Sources, Genres
+ * - Five tag categories: Subjects, Techniques, Mediums, Sources, Genres
  */
 
 import { useEffect, useCallback, useState } from 'react';
@@ -33,6 +33,7 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
   const [notes, setNotes] = useState(image.notes || '');
   const [subjects, setSubjects] = useState<string[]>([]);
   const [techniques, setTechniques] = useState<string[]>([]);
+  const [mediums, setMediums] = useState<string[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [genres, setGenres] = useState<string[]>([]);
   
@@ -48,6 +49,7 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
       const [
         { data: subjectData },
         { data: techniqueData },
+        { data: mediumData },
         { data: sourceData },
         { data: genreData }
       ] = await Promise.all([
@@ -58,6 +60,10 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
         supabase
           .from('image_techniques')
           .select('technique_id, techniques(name)')
+          .eq('image_id', image.id),
+        supabase
+          .from('image_mediums')
+          .select('medium_id, mediums(name)')
           .eq('image_id', image.id),
         supabase
           .from('image_sources')
@@ -71,6 +77,7 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
       
       setSubjects(subjectData?.map((row: any) => row.subjects?.name).filter(Boolean) || []);
       setTechniques(techniqueData?.map((row: any) => row.techniques?.name).filter(Boolean) || []);
+      setMediums(mediumData?.map((row: any) => row.mediums?.name).filter(Boolean) || []);
       setSources(sourceData?.map((row: any) => row.sources?.name).filter(Boolean) || []);
       setGenres(genreData?.map((row: any) => row.genres?.name).filter(Boolean) || []);
       
@@ -145,6 +152,7 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
       await Promise.all([
         updateTags('image_subjects', 'subjects', 'subject_id', subjects),
         updateTags('image_techniques', 'techniques', 'technique_id', techniques),
+        updateTags('image_mediums', 'mediums', 'medium_id', mediums),
         updateTags('image_sources', 'sources', 'source_id', sources),
         updateTags('image_genres', 'genres', 'genre_id', genres),
       ]);
@@ -199,6 +207,7 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
       await Promise.all([
         supabase.from('image_subjects').delete().eq('image_id', image.id),
         supabase.from('image_techniques').delete().eq('image_id', image.id),
+        supabase.from('image_mediums').delete().eq('image_id', image.id),
         supabase.from('image_sources').delete().eq('image_id', image.id),
         supabase.from('image_genres').delete().eq('image_id', image.id),
         supabase.from('collection_images').delete().eq('image_id', image.id),
@@ -230,7 +239,8 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
   const tagColors = {
     subjects: 'bg-blue-900/50 text-blue-300',
     techniques: 'bg-purple-900/50 text-purple-300',
-    sources: 'bg-green-900/50 text-green-300',
+    mediums: 'bg-green-900/50 text-green-300',
+    sources: 'bg-teal-900/50 text-teal-300',
     genres: 'bg-orange-900/50 text-orange-300',
   };
 
@@ -264,222 +274,250 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
         </div>
 
         {/* Details panel */}
-        <div className="flex-shrink-0 w-full md:w-96 p-6 overflow-y-auto max-h-[90vh]">
-          {/* Header with filename and edit button */}
-          <div className="flex items-start justify-between gap-2 mb-4">
-            {isEditing ? (
-              <input
-                type="text"
-                value={filename}
-                onChange={(e) => setFilename(e.target.value)}
-                className="flex-1 text-lg font-medium text-white bg-neutral-800 border border-neutral-700 rounded px-2 py-1 focus:outline-none focus:border-neutral-500"
-              />
-            ) : (
-              <h2 className="text-lg font-medium text-white break-words flex-1">
-                {filename}
-              </h2>
-            )}
-            {!isEditing && (
-              <button
-                onClick={() => setIsEditing(true)}
-                className="text-sm text-blue-400 hover:text-blue-300 whitespace-nowrap flex-shrink-0"
-              >
-                Edit
-              </button>
-            )}
-          </div>
-
-          {isEditing ? (
-            /* Edit Mode */
-            <div className="space-y-4">
-              <div>
-                <label className="text-neutral-400 text-sm block mb-1">Artist</label>
+        <div className="flex-shrink-0 w-full md:w-96 flex flex-col max-h-[90vh]">
+          {/* Sticky header with filename and edit button */}
+          <div className="sticky top-0 bg-neutral-900 p-6 pb-4 border-b border-neutral-800 z-10">
+            <div className="flex items-start justify-between gap-2">
+              {isEditing ? (
                 <input
                   type="text"
-                  value={artist}
-                  onChange={(e) => setArtist(e.target.value)}
-                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-neutral-500"
-                  placeholder="Artist name"
+                  value={filename}
+                  onChange={(e) => setFilename(e.target.value)}
+                  className="flex-1 text-lg font-medium text-white bg-neutral-800 border border-neutral-700 rounded px-2 py-1 focus:outline-none focus:border-neutral-500"
                 />
-              </div>
-
-              <div>
-                <label className="text-neutral-400 text-sm block mb-1">Subjects</label>
-                <TagInput
-                  category="subjects"
-                  selectedTags={subjects}
-                  onChange={setSubjects}
-                  placeholder="Solo Portrait, Group Portrait..."
-                />
-              </div>
-
-              <div>
-                <label className="text-neutral-400 text-sm block mb-1">Techniques</label>
-                <TagInput
-                  category="techniques"
-                  selectedTags={techniques}
-                  onChange={setTechniques}
-                  placeholder="Camera Below, Camera Above..."
-                />
-              </div>
-
-              <div>
-                <label className="text-neutral-400 text-sm block mb-1">Sources</label>
-                <TagInput
-                  category="sources"
-                  selectedTags={sources}
-                  onChange={setSources}
-                  placeholder="Manga, Anime, Museum..."
-                />
-              </div>
-
-              <div>
-                <label className="text-neutral-400 text-sm block mb-1">Genres</label>
-                <TagInput
-                  category="genres"
-                  selectedTags={genres}
-                  onChange={setGenres}
-                  placeholder="Sports, Music, Events..."
-                />
-              </div>
-
-              <div>
-                <label className="text-neutral-400 text-sm block mb-1">Notes</label>
-                <textarea
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  rows={3}
-                  className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-neutral-500 resize-none"
-                  placeholder="What I like about this, ideas to try..."
-                />
-              </div>
-
-              <div className="flex gap-2 pt-2">
-                <button
-                  onClick={handleSave}
-                  disabled={loading}
-                  className="flex-1 py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors disabled:opacity-50"
-                >
-                  {loading ? 'Saving...' : 'Save'}
-                </button>
-                <button
-                  onClick={handleCancel}
-                  disabled={loading}
-                  className="flex-1 py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-              </div>
-            </div>
-          ) : (
-            /* View Mode */
-            <div className="space-y-4 text-sm">
-              {artist && (
-                <div>
-                  <span className="text-neutral-400 block mb-1">Artist</span>
-                  <span className="text-white">{artist}</span>
-                </div>
-              )}
-
-              {tagsLoading ? (
-                <div className="text-neutral-500">Loading tags...</div>
               ) : (
-                <>
-                  {subjects.length > 0 && (
-                    <div>
-                      <span className="text-neutral-400 block mb-1">Subjects</span>
-                      <div className="flex flex-wrap gap-1">
-                        {subjects.map((tag) => (
-                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.subjects}`}>
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {techniques.length > 0 && (
-                    <div>
-                      <span className="text-neutral-400 block mb-1">Techniques</span>
-                      <div className="flex flex-wrap gap-1">
-                        {techniques.map((tag) => (
-                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.techniques}`}>
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {sources.length > 0 && (
-                    <div>
-                      <span className="text-neutral-400 block mb-1">Sources</span>
-                      <div className="flex flex-wrap gap-1">
-                        {sources.map((tag) => (
-                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.sources}`}>
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {genres.length > 0 && (
-                    <div>
-                      <span className="text-neutral-400 block mb-1">Genres</span>
-                      <div className="flex flex-wrap gap-1">
-                        {genres.map((tag) => (
-                          <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.genres}`}>
-                            {tag}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </>
+                <h2 className="text-lg font-medium text-white break-words flex-1 line-clamp-2">
+                  {filename}
+                </h2>
               )}
-
-              {notes && (
-                <div>
-                  <span className="text-neutral-400 block mb-1">Notes</span>
-                  <p className="text-white whitespace-pre-wrap">{notes}</p>
-                </div>
+              {!isEditing && (
+                <button
+                  onClick={() => setIsEditing(true)}
+                  className="text-sm text-blue-400 hover:text-blue-300 whitespace-nowrap flex-shrink-0 py-1"
+                >
+                  Edit
+                </button>
               )}
-
-              {!artist && !notes && subjects.length === 0 && techniques.length === 0 && sources.length === 0 && genres.length === 0 && !tagsLoading && (
-                <p className="text-neutral-500 italic">
-                  No metadata yet. Click Edit to add tags and notes.
-                </p>
-              )}
-
-              <button
-                onClick={handleDownload}
-                className="mt-4 w-full py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors"
-              >
-                Download
-              </button>
-
-              <button
-                onClick={() => setShowCollections(true)}
-                className="mt-2 w-full py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors flex items-center justify-center gap-2"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
-                </svg>
-                Add to Collection
-              </button>
-
-              <button
-                onClick={() => setShowDeleteConfirm(true)}
-                className="mt-2 w-full py-2 px-4 bg-red-900/50 text-red-300 rounded-lg font-medium hover:bg-red-900/70 transition-colors flex items-center justify-center gap-2"
-              >
-                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                </svg>
-                Remove from Library
-              </button>
             </div>
-          )}
+          </div>
+
+          {/* Scrollable content */}
+          <div className="flex-1 overflow-y-auto p-6 pt-4">
+            {isEditing ? (
+              /* Edit Mode */
+              <div className="space-y-4">
+                <div>
+                  <label className="text-neutral-400 text-sm block mb-1">Artist</label>
+                  <input
+                    type="text"
+                    value={artist}
+                    onChange={(e) => setArtist(e.target.value)}
+                    className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-neutral-500"
+                    placeholder="Artist name"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-neutral-400 text-sm block mb-1">Subjects</label>
+                  <TagInput
+                    category="subjects"
+                    selectedTags={subjects}
+                    onChange={setSubjects}
+                    placeholder="Solo Portrait, Group Portrait..."
+                  />
+                </div>
+
+                <div>
+                  <label className="text-neutral-400 text-sm block mb-1">Techniques</label>
+                  <TagInput
+                    category="techniques"
+                    selectedTags={techniques}
+                    onChange={setTechniques}
+                    placeholder="Camera Below, Camera Above..."
+                  />
+                </div>
+
+                <div>
+                  <label className="text-neutral-400 text-sm block mb-1">Mediums</label>
+                  <TagInput
+                    category="mediums"
+                    selectedTags={mediums}
+                    onChange={setMediums}
+                    placeholder="Manga, Anime, Film..."
+                  />
+                </div>
+
+                <div>
+                  <label className="text-neutral-400 text-sm block mb-1">Sources</label>
+                  <TagInput
+                    category="sources"
+                    selectedTags={sources}
+                    onChange={setSources}
+                    placeholder="Instagram, Pinterest..."
+                  />
+                </div>
+
+                <div>
+                  <label className="text-neutral-400 text-sm block mb-1">Genres</label>
+                  <TagInput
+                    category="genres"
+                    selectedTags={genres}
+                    onChange={setGenres}
+                    placeholder="Sports, Music, Events..."
+                  />
+                </div>
+
+                <div>
+                  <label className="text-neutral-400 text-sm block mb-1">Notes</label>
+                  <textarea
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    rows={3}
+                    className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-neutral-500 resize-none"
+                    placeholder="What I like about this, ideas to try..."
+                  />
+                </div>
+
+                <div className="flex gap-2 pt-2">
+                  <button
+                    onClick={handleSave}
+                    disabled={loading}
+                    className="flex-1 py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors disabled:opacity-50"
+                  >
+                    {loading ? 'Saving...' : 'Save'}
+                  </button>
+                  <button
+                    onClick={handleCancel}
+                    disabled={loading}
+                    className="flex-1 py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors disabled:opacity-50"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* View Mode */
+              <div className="space-y-4 text-sm">
+                {artist && (
+                  <div>
+                    <span className="text-neutral-400 block mb-1">Artist</span>
+                    <span className="text-white">{artist}</span>
+                  </div>
+                )}
+
+                {tagsLoading ? (
+                  <div className="text-neutral-500">Loading tags...</div>
+                ) : (
+                  <>
+                    {subjects.length > 0 && (
+                      <div>
+                        <span className="text-neutral-400 block mb-1">Subjects</span>
+                        <div className="flex flex-wrap gap-1">
+                          {subjects.map((tag) => (
+                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.subjects}`}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {techniques.length > 0 && (
+                      <div>
+                        <span className="text-neutral-400 block mb-1">Techniques</span>
+                        <div className="flex flex-wrap gap-1">
+                          {techniques.map((tag) => (
+                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.techniques}`}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {mediums.length > 0 && (
+                      <div>
+                        <span className="text-neutral-400 block mb-1">Mediums</span>
+                        <div className="flex flex-wrap gap-1">
+                          {mediums.map((tag) => (
+                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.mediums}`}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {sources.length > 0 && (
+                      <div>
+                        <span className="text-neutral-400 block mb-1">Sources</span>
+                        <div className="flex flex-wrap gap-1">
+                          {sources.map((tag) => (
+                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.sources}`}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {genres.length > 0 && (
+                      <div>
+                        <span className="text-neutral-400 block mb-1">Genres</span>
+                        <div className="flex flex-wrap gap-1">
+                          {genres.map((tag) => (
+                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.genres}`}>
+                              {tag}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {notes && (
+                  <div>
+                    <span className="text-neutral-400 block mb-1">Notes</span>
+                    <p className="text-white whitespace-pre-wrap">{notes}</p>
+                  </div>
+                )}
+
+                {!artist && !notes && subjects.length === 0 && techniques.length === 0 && mediums.length === 0 && sources.length === 0 && genres.length === 0 && !tagsLoading && (
+                  <p className="text-neutral-500 italic">
+                    No metadata yet. Click Edit to add tags and notes.
+                  </p>
+                )}
+
+                <button
+                  onClick={handleDownload}
+                  className="mt-4 w-full py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors"
+                >
+                  Download
+                </button>
+
+                <button
+                  onClick={() => setShowCollections(true)}
+                  className="mt-2 w-full py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors flex items-center justify-center gap-2"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6v6m0 0v6m0-6h6m-6 0H6" />
+                  </svg>
+                  Add to Collection
+                </button>
+
+                <button
+                  onClick={() => setShowDeleteConfirm(true)}
+                  className="mt-2 w-full py-2 px-4 bg-red-900/50 text-red-300 rounded-lg font-medium hover:bg-red-900/70 transition-colors flex items-center justify-center gap-2"
+                >
+                  <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                  </svg>
+                  Remove from Library
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 

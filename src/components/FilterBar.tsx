@@ -5,10 +5,10 @@
  * 
  * Sticky filter bar with:
  * - Text search for artist/filename
- * - Four tag category filters: Subjects, Techniques, Sources, Genres
+ * - Five tag category filters: Subjects, Techniques, Mediums, Sources, Genres
  * - AND/OR toggle
  * - Shuffle button
- * - Ability to create new tags from filter dropdowns
+ * - Ability to create and delete tags from filter dropdowns
  */
 
 import { useState, useEffect, useRef } from 'react';
@@ -18,6 +18,7 @@ export type FilterState = {
   searchText: string;
   subjects: string[];
   techniques: string[];
+  mediums: string[];
   sources: string[];
   genres: string[];
   filterMode: 'AND' | 'OR';
@@ -33,26 +34,30 @@ type FilterBarProps = {
 
 type TagDropdownProps = {
   label: string;
-  category: 'subjects' | 'techniques' | 'sources' | 'genres';
+  category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres';
   selected: string[];
   onToggle: (tag: string) => void;
+  onRemoveFromFilter: (tag: string) => void;
   colorClass: string;
   badgeClass: string;
 };
 
-function TagDropdown({ label, category, selected, onToggle, colorClass, badgeClass }: TagDropdownProps) {
+function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, colorClass, badgeClass }: TagDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [allTags, setAllTags] = useState<string[]>([]);
   const [searchValue, setSearchValue] = useState('');
   const [isCreating, setIsCreating] = useState(false);
+  const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  async function fetchTags() {
+    const { data } = await supabase.from(category).select('name').order('name');
+    setAllTags(data?.map((t) => t.name) || []);
+  }
+
   useEffect(() => {
-    async function fetchTags() {
-      const { data } = await supabase.from(category).select('name').order('name');
-      setAllTags(data?.map((t) => t.name) || []);
-    }
     fetchTags();
   }, [category]);
 
@@ -61,6 +66,7 @@ function TagDropdown({ label, category, selected, onToggle, colorClass, badgeCla
       if (ref.current && !ref.current.contains(e.target as Node)) {
         setIsOpen(false);
         setSearchValue('');
+        setDeleteConfirm(null);
       }
     }
     document.addEventListener('mousedown', handleClickOutside);
@@ -107,6 +113,52 @@ function TagDropdown({ label, category, selected, onToggle, colorClass, badgeCla
     }
   }
 
+  async function handleDeleteTag(tagName: string) {
+    if (isDeleting) return;
+    
+    setIsDeleting(true);
+    
+    try {
+      // Get the tag ID first
+      const { data: tagData } = await supabase
+        .from(category)
+        .select('id')
+        .eq('name', tagName)
+        .single();
+      
+      if (!tagData) return;
+
+      // Determine junction table name
+      const junctionTable = `image_${category}`;
+      const idColumn = `${category.slice(0, -1)}_id`; // e.g., "subject_id" from "subjects"
+      
+      // Delete from junction table first
+      await supabase.from(junctionTable).delete().eq(idColumn, tagData.id);
+      
+      // Delete the tag itself
+      const { error } = await supabase.from(category).delete().eq('id', tagData.id);
+      
+      if (error) {
+        console.error('Error deleting tag:', error);
+        return;
+      }
+      
+      // Remove from local list
+      setAllTags((prev) => prev.filter((t) => t !== tagName));
+      
+      // Remove from selected filters if it was selected
+      if (selected.includes(tagName)) {
+        onRemoveFromFilter(tagName);
+      }
+      
+      setDeleteConfirm(null);
+    } catch (error) {
+      console.error('Error deleting tag:', error);
+    } finally {
+      setIsDeleting(false);
+    }
+  }
+
   function handleKeyDown(e: React.KeyboardEvent) {
     if (e.key === 'Enter' && isNewTag) {
       e.preventDefault();
@@ -114,6 +166,7 @@ function TagDropdown({ label, category, selected, onToggle, colorClass, badgeCla
     } else if (e.key === 'Escape') {
       setIsOpen(false);
       setSearchValue('');
+      setDeleteConfirm(null);
     }
   }
 
@@ -136,7 +189,7 @@ function TagDropdown({ label, category, selected, onToggle, colorClass, badgeCla
       </button>
       
       {isOpen && (
-        <div className="absolute top-full left-0 mt-1 w-56 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden">
+        <div className="absolute top-full left-0 mt-1 w-64 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden">
           {/* Search input */}
           <div className="p-2 border-b border-neutral-700">
             <input
@@ -172,26 +225,64 @@ function TagDropdown({ label, category, selected, onToggle, colorClass, badgeCla
               </div>
             ) : (
               filteredTags.map((tag) => (
-                <button
-                  key={tag}
-                  onClick={() => onToggle(tag)}
-                  className={`w-full px-3 py-2 text-left text-sm hover:bg-neutral-700 flex items-center gap-2 ${
-                    selected.includes(tag) ? 'text-white' : 'text-neutral-300'
-                  }`}
-                >
-                  <span
-                    className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${
-                      selected.includes(tag) ? badgeClass + ' border-transparent' : 'border-neutral-600'
-                    }`}
-                  >
-                    {selected.includes(tag) && (
-                      <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                      </svg>
-                    )}
-                  </span>
-                  {tag}
-                </button>
+                <div key={tag} className="group flex items-center hover:bg-neutral-700">
+                  {deleteConfirm === tag ? (
+                    // Delete confirmation
+                    <div className="flex-1 px-3 py-2 flex items-center justify-between">
+                      <span className="text-red-400 text-sm">Delete "{tag}"?</span>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => handleDeleteTag(tag)}
+                          disabled={isDeleting}
+                          className="text-xs text-red-400 hover:text-red-300"
+                        >
+                          {isDeleting ? '...' : 'Yes'}
+                        </button>
+                        <button
+                          onClick={() => setDeleteConfirm(null)}
+                          className="text-xs text-neutral-400 hover:text-white"
+                        >
+                          No
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        onClick={() => onToggle(tag)}
+                        className={`flex-1 px-3 py-2 text-left text-sm flex items-center gap-2 ${
+                          selected.includes(tag) ? 'text-white' : 'text-neutral-300'
+                        }`}
+                      >
+                        <span
+                          className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${
+                            selected.includes(tag) ? badgeClass + ' border-transparent' : 'border-neutral-600'
+                          }`}
+                        >
+                          {selected.includes(tag) && (
+                            <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                            </svg>
+                          )}
+                        </span>
+                        <span className="truncate">{tag}</span>
+                      </button>
+                      {/* Delete button - appears on hover */}
+                      <button
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setDeleteConfirm(tag);
+                        }}
+                        className="px-2 py-2 text-neutral-500 hover:text-red-400 opacity-0 group-hover:opacity-100 transition-opacity"
+                        title="Delete tag"
+                      >
+                        <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                        </svg>
+                      </button>
+                    </>
+                  )}
+                </div>
               ))
             )}
           </div>
@@ -208,7 +299,7 @@ export default function FilterBar({
   imageCount,
   filteredCount,
 }: FilterBarProps) {
-  function toggleTag(category: 'subjects' | 'techniques' | 'sources' | 'genres', tag: string) {
+  function toggleTag(category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres', tag: string) {
     const current = filters[category];
     const updated = current.includes(tag)
       ? current.filter((t) => t !== tag)
@@ -216,16 +307,24 @@ export default function FilterBar({
     onChange({ ...filters, [category]: updated });
   }
 
+  function removeFromFilter(category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres', tag: string) {
+    const current = filters[category];
+    const updated = current.filter((t) => t !== tag);
+    onChange({ ...filters, [category]: updated });
+  }
+
   const hasActiveFilters =
     filters.searchText ||
     filters.subjects.length > 0 ||
     filters.techniques.length > 0 ||
+    filters.mediums.length > 0 ||
     filters.sources.length > 0 ||
     filters.genres.length > 0;
 
   const hasTagFilters = 
     filters.subjects.length > 0 ||
     filters.techniques.length > 0 ||
+    filters.mediums.length > 0 ||
     filters.sources.length > 0 ||
     filters.genres.length > 0;
 
@@ -234,6 +333,7 @@ export default function FilterBar({
       searchText: '',
       subjects: [],
       techniques: [],
+      mediums: [],
       sources: [],
       genres: [],
       filterMode: filters.filterMode,
@@ -274,6 +374,7 @@ export default function FilterBar({
           category="subjects"
           selected={filters.subjects}
           onToggle={(tag) => toggleTag('subjects', tag)}
+          onRemoveFromFilter={(tag) => removeFromFilter('subjects', tag)}
           colorClass="bg-blue-900/50 border-blue-700 text-blue-300"
           badgeClass="bg-blue-600"
         />
@@ -283,8 +384,19 @@ export default function FilterBar({
           category="techniques"
           selected={filters.techniques}
           onToggle={(tag) => toggleTag('techniques', tag)}
+          onRemoveFromFilter={(tag) => removeFromFilter('techniques', tag)}
           colorClass="bg-purple-900/50 border-purple-700 text-purple-300"
           badgeClass="bg-purple-600"
+        />
+
+        <TagDropdown
+          label="Mediums"
+          category="mediums"
+          selected={filters.mediums}
+          onToggle={(tag) => toggleTag('mediums', tag)}
+          onRemoveFromFilter={(tag) => removeFromFilter('mediums', tag)}
+          colorClass="bg-green-900/50 border-green-700 text-green-300"
+          badgeClass="bg-green-600"
         />
 
         <TagDropdown
@@ -292,8 +404,9 @@ export default function FilterBar({
           category="sources"
           selected={filters.sources}
           onToggle={(tag) => toggleTag('sources', tag)}
-          colorClass="bg-green-900/50 border-green-700 text-green-300"
-          badgeClass="bg-green-600"
+          onRemoveFromFilter={(tag) => removeFromFilter('sources', tag)}
+          colorClass="bg-teal-900/50 border-teal-700 text-teal-300"
+          badgeClass="bg-teal-600"
         />
 
         <TagDropdown
@@ -301,6 +414,7 @@ export default function FilterBar({
           category="genres"
           selected={filters.genres}
           onToggle={(tag) => toggleTag('genres', tag)}
+          onRemoveFromFilter={(tag) => removeFromFilter('genres', tag)}
           colorClass="bg-orange-900/50 border-orange-700 text-orange-300"
           badgeClass="bg-orange-600"
         />

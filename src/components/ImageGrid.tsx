@@ -4,8 +4,8 @@
  * ImageGrid Component
  * 
  * Main grid display with:
- * - Filtering by text and four tag categories
- * - Shuffle functionality
+ * - Filtering by text and five tag categories
+ * - Stable shuffle on load (persists through filter changes)
  * - Batch selection mode
  */
 
@@ -27,6 +27,7 @@ const masonryBreakpoints = {
 type ImageWithTags = Image & {
   subjects: string[];
   techniques: string[];
+  mediums: string[];
   sources: string[];
   genres: string[];
 };
@@ -45,13 +46,14 @@ export default function ImageGrid() {
     searchText: '',
     subjects: [],
     techniques: [],
+    mediums: [],
     sources: [],
     genres: [],
     filterMode: 'AND',
   });
   
-  // Shuffle state
-    const [shuffleSeed, setShuffleSeed] = useState<number | null>(() => Date.now());
+  // Shuffle seed - initialized on mount for shuffle on refresh
+  const [shuffleSeed, setShuffleSeed] = useState<number>(() => Date.now());
 
   useEffect(() => {
     fetchImages();
@@ -76,11 +78,13 @@ export default function ImageGrid() {
     const [
       { data: subjectLinks },
       { data: techniqueLinks },
+      { data: mediumLinks },
       { data: sourceLinks },
       { data: genreLinks }
     ] = await Promise.all([
       supabase.from('image_subjects').select('image_id, subjects(name)'),
       supabase.from('image_techniques').select('image_id, techniques(name)'),
+      supabase.from('image_mediums').select('image_id, mediums(name)'),
       supabase.from('image_sources').select('image_id, sources(name)'),
       supabase.from('image_genres').select('image_id, genres(name)'),
     ]);
@@ -88,6 +92,7 @@ export default function ImageGrid() {
     // Build maps of image_id -> tags
     const subjectMap = new Map<string, string[]>();
     const techniqueMap = new Map<string, string[]>();
+    const mediumMap = new Map<string, string[]>();
     const sourceMap = new Map<string, string[]>();
     const genreMap = new Map<string, string[]>();
 
@@ -106,6 +111,15 @@ export default function ImageGrid() {
       if (tagName) {
         if (!techniqueMap.has(imageId)) techniqueMap.set(imageId, []);
         techniqueMap.get(imageId)!.push(tagName);
+      }
+    });
+
+    mediumLinks?.forEach((link: any) => {
+      const imageId = link.image_id;
+      const tagName = link.mediums?.name;
+      if (tagName) {
+        if (!mediumMap.has(imageId)) mediumMap.set(imageId, []);
+        mediumMap.get(imageId)!.push(tagName);
       }
     });
 
@@ -132,6 +146,7 @@ export default function ImageGrid() {
       ...img,
       subjects: subjectMap.get(img.id) || [],
       techniques: techniqueMap.get(img.id) || [],
+      mediums: mediumMap.get(img.id) || [],
       sources: sourceMap.get(img.id) || [],
       genres: genreMap.get(img.id) || [],
     }));
@@ -140,9 +155,27 @@ export default function ImageGrid() {
     setLoading(false);
   }
 
-  // Filter images based on current filter state
+  // Shuffle images once based on seed - this is the stable base order
+  const shuffledImages = useMemo(() => {
+    const shuffled = [...images];
+    let seed = shuffleSeed;
+    
+    const seededRandom = () => {
+      seed = (seed * 9301 + 49297) % 233280;
+      return seed / 233280;
+    };
+
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(seededRandom() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+
+    return shuffled;
+  }, [images, shuffleSeed]);
+
+  // Filter from the shuffled images - maintains stable order
   const filteredImages = useMemo(() => {
-    let result = images;
+    let result = shuffledImages;
 
     // Text search (artist or filename)
     if (filters.searchText) {
@@ -158,6 +191,7 @@ export default function ImageGrid() {
     const tagFilters = [
       { selected: filters.subjects, imageTags: (img: ImageWithTags) => img.subjects },
       { selected: filters.techniques, imageTags: (img: ImageWithTags) => img.techniques },
+      { selected: filters.mediums, imageTags: (img: ImageWithTags) => img.mediums },
       { selected: filters.sources, imageTags: (img: ImageWithTags) => img.sources },
       { selected: filters.genres, imageTags: (img: ImageWithTags) => img.genres },
     ];
@@ -171,39 +205,21 @@ export default function ImageGrid() {
           const imgTags = imageTags(img);
           if (filters.filterMode === 'AND') {
             // All selected tags must be present
-            return selected.every((tag) => imgTags.includes(tag));
+            return selected.every((tag) => 
+              imgTags.some((imgTag) => imgTag.toLowerCase() === tag.toLowerCase())
+            );
           } else {
             // At least one selected tag must be present
-            return selected.some((tag) => imgTags.includes(tag));
+            return selected.some((tag) => 
+              imgTags.some((imgTag) => imgTag.toLowerCase() === tag.toLowerCase())
+            );
           }
         });
       });
     }
 
     return result;
-  }, [images, filters]);
-
-  // Apply shuffle if active
-  const displayedImages = useMemo(() => {
-    if (shuffleSeed === null) {
-      return filteredImages;
-    }
-
-    const shuffled = [...filteredImages];
-    let seed = shuffleSeed;
-    
-    const seededRandom = () => {
-      seed = (seed * 9301 + 49297) % 233280;
-      return seed / 233280;
-    };
-
-    for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(seededRandom() * (i + 1));
-      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
-    }
-
-    return shuffled;
-  }, [filteredImages, shuffleSeed]);
+  }, [shuffledImages, filters]);
 
   function handleShuffle() {
     setShuffleSeed(Date.now());
@@ -235,7 +251,7 @@ export default function ImageGrid() {
   }
 
   function selectAll() {
-    setSelectedIds(new Set(displayedImages.map((img) => img.id)));
+    setSelectedIds(new Set(filteredImages.map((img) => img.id)));
   }
 
   function handleImageUpdate(updatedImage: Image) {
@@ -246,7 +262,7 @@ export default function ImageGrid() {
   function handleImageDelete(deletedId: string) {
     // Remove from local state immediately
     setImages((prev) => prev.filter((img) => img.id !== deletedId));
-    // Close lightbox (already done in Lightbox, but ensure clean state)
+    // Close lightbox
     setSelectedImage(null);
   }
 
@@ -276,10 +292,7 @@ export default function ImageGrid() {
       {/* Sticky Filter Bar */}
       <FilterBar
         filters={filters}
-        onChange={(newFilters) => {
-          setFilters(newFilters);
-          setShuffleSeed(null);
-        }}
+        onChange={setFilters}
         onShuffle={handleShuffle}
         imageCount={images.length}
         filteredCount={filteredImages.length}
@@ -295,7 +308,7 @@ export default function ImageGrid() {
             onClick={selectAll}
             className="text-sm text-blue-400 hover:text-blue-300"
           >
-            Select all ({displayedImages.length.toLocaleString()})
+            Select all ({filteredImages.length.toLocaleString()})
           </button>
           <button
             onClick={exitSelectMode}
@@ -316,7 +329,7 @@ export default function ImageGrid() {
       )}
 
       {/* No results message */}
-      {displayedImages.length === 0 && (
+      {filteredImages.length === 0 && (
         <div className="flex items-center justify-center h-64">
           <div className="text-neutral-400">No images match your filters.</div>
         </div>
@@ -328,7 +341,7 @@ export default function ImageGrid() {
         className="flex gap-4 w-full"
         columnClassName="flex flex-col gap-4"
       >
-        {displayedImages.map((image) => {
+        {filteredImages.map((image) => {
           const isSelected = selectedIds.has(image.id);
           
           return (

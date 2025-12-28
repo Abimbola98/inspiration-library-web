@@ -8,15 +8,15 @@
  * - Ability to create new tags on the fly
  * - Display of selected tags as removable chips
  * 
- * Used for both subjects and techniques.
+ * Used for subjects, techniques, mediums, sources, and genres.
  */
 
 import { useState, useEffect, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 
 type TagInputProps = {
-  // Which tag category: 'subjects', 'techniques', 'sources', or 'genres'
-  category: 'subjects' | 'techniques' | 'sources' | 'genres';
+  // Which tag category
+  category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres';
   
   // Currently selected tag names
   selectedTags: string[];
@@ -90,7 +90,7 @@ export default function TagInput({
     const filtered = allTags.filter(
       (tag) =>
         tag.toLowerCase().includes(search) &&
-        !selectedTags.includes(tag) // Don't suggest already-selected tags
+        !selectedTags.some((t) => t.toLowerCase() === tag.toLowerCase()) // Don't suggest already-selected tags
     );
     
     setSuggestions(filtered);
@@ -115,10 +115,10 @@ export default function TagInput({
    */
   async function addTag(tagName: string) {
     const trimmed = tagName.trim();
-    if (!trimmed || selectedTags.includes(trimmed)) return;
+    if (!trimmed || selectedTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) return;
 
     // If it's a new tag, create it in the database
-    if (!allTags.includes(trimmed)) {
+    if (!allTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
       const { error } = await supabase
         .from(category)
         .insert({ name: trimmed });
@@ -217,7 +217,7 @@ export default function TagInput({
       />
 
       {/* Suggestions dropdown */}
-      {isOpen && (suggestions.length > 0 || (inputValue.trim() && !allTags.includes(inputValue.trim()))) && (
+      {isOpen && (suggestions.length > 0 || (inputValue.trim() && !allTags.some((t) => t.toLowerCase() === inputValue.trim().toLowerCase()))) && (
         <div className={`absolute z-50 w-full ${dropdownPositionClasses} bg-neutral-800 border border-neutral-700 rounded-lg shadow-lg max-h-48 overflow-y-auto`}>
           {suggestions.map((suggestion, index) => (
             <button
@@ -233,7 +233,7 @@ export default function TagInput({
           ))}
           
           {/* Option to create new tag if it doesn't exist */}
-          {inputValue.trim() && !allTags.includes(inputValue.trim()) && (
+          {inputValue.trim() && !allTags.some((t) => t.toLowerCase() === inputValue.trim().toLowerCase()) && (
             <button
               type="button"
               onClick={() => addTag(inputValue)}

@@ -4,7 +4,7 @@
  * BatchTagPanel Component
  * 
  * Fixed panel for batch tagging multiple images.
- * Supports all four tag categories: Subjects, Techniques, Sources, Genres
+ * Supports all five tag categories: Subjects, Techniques, Mediums, Sources, Genres
  */
 
 import { useState } from 'react';
@@ -26,6 +26,7 @@ export default function BatchTagPanel({
   const [artist, setArtist] = useState('');
   const [subjects, setSubjects] = useState<string[]>([]);
   const [techniques, setTechniques] = useState<string[]>([]);
+  const [mediums, setMediums] = useState<string[]>([]);
   const [sources, setSources] = useState<string[]>([]);
   const [genres, setGenres] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
@@ -84,6 +85,7 @@ export default function BatchTagPanel({
       await Promise.all([
         addTags('image_subjects', 'subjects', 'subject_id', subjects),
         addTags('image_techniques', 'techniques', 'technique_id', techniques),
+        addTags('image_mediums', 'mediums', 'medium_id', mediums),
         addTags('image_sources', 'sources', 'source_id', sources),
         addTags('image_genres', 'genres', 'genre_id', genres),
       ]);
@@ -97,11 +99,11 @@ export default function BatchTagPanel({
     }
   }
 
-  const hasChanges = artist || subjects.length > 0 || techniques.length > 0 || sources.length > 0 || genres.length > 0;
+  const hasChanges = artist || subjects.length > 0 || techniques.length > 0 || mediums.length > 0 || sources.length > 0 || genres.length > 0;
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 bg-neutral-900 border-t border-neutral-700 p-4 shadow-2xl">
-      <div className="max-w-6xl mx-auto">
+      <div className="max-w-7xl mx-auto">
         <div className="flex items-center justify-between mb-3">
           <span className="text-white text-sm font-medium">
             Tagging {selectedImageIds.length.toLocaleString()} images
@@ -114,7 +116,7 @@ export default function BatchTagPanel({
           </button>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
           {/* Artist */}
           <div>
             <label className="text-neutral-400 text-xs block mb-1">Artist</label>
@@ -147,6 +149,18 @@ export default function BatchTagPanel({
               selectedTags={techniques}
               onChange={setTechniques}
               placeholder="Add techniques..."
+              dropUp
+            />
+          </div>
+
+          {/* Mediums */}
+          <div>
+            <label className="text-neutral-400 text-xs block mb-1">Mediums</label>
+            <TagInput
+              category="mediums"
+              selectedTags={mediums}
+              onChange={setMediums}
+              placeholder="Add mediums..."
               dropUp
             />
           </div>
