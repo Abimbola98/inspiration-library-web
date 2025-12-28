@@ -250,11 +250,11 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
       onClick={isEditing ? undefined : onClose}
     >
       <div
-        className="relative max-w-6xl max-h-[90vh] w-full flex flex-col md:flex-row gap-6 bg-neutral-900 rounded-xl overflow-hidden"
+        className="relative max-w-6xl w-full h-[95vh] md:h-auto md:max-h-[90vh] flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Image container with close button inside */}
-        <div className="relative flex-1 flex items-center justify-center bg-black min-h-[300px]">
+        <div className="relative flex-shrink-0 md:flex-1 flex items-center justify-center bg-black h-[35vh] md:h-auto md:min-h-[300px]">
           {/* Close button - now inside image area only */}
           <button
             onClick={onClose}
@@ -269,12 +269,12 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
           <img
             src={image.r2_url}
             alt={filename}
-            className="max-h-[70vh] md:max-h-[85vh] max-w-full object-contain"
+            className="max-h-full md:max-h-[85vh] max-w-full object-contain"
           />
         </div>
 
         {/* Details panel */}
-        <div className="flex-shrink-0 w-full md:w-96 flex flex-col max-h-[90vh]">
+        <div className="flex-1 md:flex-shrink-0 w-full md:w-96 flex flex-col min-h-0 overflow-hidden">
           {/* Sticky header with filename and edit button */}
           <div className="sticky top-0 bg-neutral-900 p-6 pb-4 border-b border-neutral-800 z-10">
             <div className="flex items-start justify-between gap-2">
