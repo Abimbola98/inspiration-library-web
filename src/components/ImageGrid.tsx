@@ -51,7 +51,7 @@ export default function ImageGrid() {
   });
   
   // Shuffle state
-  const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
+    const [shuffleSeed, setShuffleSeed] = useState<number | null>(() => Date.now());
 
   useEffect(() => {
     fetchImages();
