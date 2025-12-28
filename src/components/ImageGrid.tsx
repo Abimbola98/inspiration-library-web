@@ -243,6 +243,13 @@ export default function ImageGrid() {
     setSelectedImage(updatedImage);
   }
 
+  function handleImageDelete(deletedId: string) {
+    // Remove from local state immediately
+    setImages((prev) => prev.filter((img) => img.id !== deletedId));
+    // Close lightbox (already done in Lightbox, but ensure clean state)
+    setSelectedImage(null);
+  }
+
   function handleBatchComplete() {
     fetchImages();
     exitSelectMode();
@@ -381,6 +388,7 @@ export default function ImageGrid() {
           image={selectedImage}
           onClose={() => setSelectedImage(null)}
           onUpdate={handleImageUpdate}
+          onDelete={handleImageDelete}
         />
       )}
 

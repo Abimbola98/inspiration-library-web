@@ -19,11 +19,13 @@ type LightboxProps = {
   image: Image;
   onClose: () => void;
   onUpdate?: (updatedImage: Image) => void;
+  onDelete?: (deletedImageId: string) => void;
 };
 
-export default function Lightbox({ image, onClose, onUpdate }: LightboxProps) {
+export default function Lightbox({ image, onClose, onUpdate, onDelete }: LightboxProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
+  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   
   // Form state
   const [filename, setFilename] = useState(image.filename || '');
@@ -186,6 +188,41 @@ export default function Lightbox({ image, onClose, onUpdate }: LightboxProps) {
       window.URL.revokeObjectURL(url);
     } catch (error) {
       console.error('Download failed:', error);
+    }
+  }
+
+  async function handleDelete() {
+    setLoading(true);
+    
+    try {
+      // Delete from junction tables first (in case no cascade)
+      await Promise.all([
+        supabase.from('image_subjects').delete().eq('image_id', image.id),
+        supabase.from('image_techniques').delete().eq('image_id', image.id),
+        supabase.from('image_sources').delete().eq('image_id', image.id),
+        supabase.from('image_genres').delete().eq('image_id', image.id),
+        supabase.from('collection_images').delete().eq('image_id', image.id),
+      ]);
+      
+      // Delete the image record
+      const { error } = await supabase
+        .from('images')
+        .delete()
+        .eq('id', image.id);
+      
+      if (error) throw error;
+      
+      // Notify parent and close
+      if (onDelete) {
+        onDelete(image.id);
+      }
+      onClose();
+    } catch (error) {
+      console.error('Delete failed:', error);
+      alert('Failed to delete image');
+    } finally {
+      setLoading(false);
+      setShowDeleteConfirm(false);
     }
   }
 
@@ -431,6 +468,16 @@ export default function Lightbox({ image, onClose, onUpdate }: LightboxProps) {
                 </svg>
                 Add to Collection
               </button>
+
+              <button
+                onClick={() => setShowDeleteConfirm(true)}
+                className="mt-2 w-full py-2 px-4 bg-red-900/50 text-red-300 rounded-lg font-medium hover:bg-red-900/70 transition-colors flex items-center justify-center gap-2"
+              >
+                <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                </svg>
+                Remove from Library
+              </button>
             </div>
           )}
         </div>
@@ -443,6 +490,42 @@ export default function Lightbox({ image, onClose, onUpdate }: LightboxProps) {
         imageIdsToAdd={[image.id]}
         onAddComplete={() => setShowCollections(false)}
       />
+
+      {/* Delete Confirmation Dialog */}
+      {showDeleteConfirm && (
+        <div 
+          className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+          onClick={() => setShowDeleteConfirm(false)}
+        >
+          <div 
+            className="bg-neutral-800 rounded-xl p-6 max-w-sm w-full shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3 className="text-lg font-semibold text-white mb-2">
+              Remove from Library?
+            </h3>
+            <p className="text-neutral-400 text-sm mb-6">
+              This will permanently remove "{filename}" from your library. This action cannot be undone.
+            </p>
+            <div className="flex gap-3">
+              <button
+                onClick={() => setShowDeleteConfirm(false)}
+                disabled={loading}
+                className="flex-1 py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                onClick={handleDelete}
+                disabled={loading}
+                className="flex-1 py-2 px-4 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition-colors disabled:opacity-50"
+              >
+                {loading ? 'Removing...' : 'Remove'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
