@@ -12,8 +12,9 @@
  */
 
 import { NextResponse } from 'next/server';
-import { S3Client, PutObjectCommand } from '@aws-sdk/client-s3';
+import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import { getR2Client, getMissingR2Config } from '@/lib/r2-server';
 
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
@@ -29,29 +30,8 @@ type FileRequest = {
   contentType: string;
 };
 
-function getR2Client() {
-  return new S3Client({
-    region: 'auto',
-    endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
-    credentials: {
-      accessKeyId: process.env.R2_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.R2_SECRET_ACCESS_KEY!,
-    },
-    // R2 compatibility: stop the SDK from signing checksum params into
-    // presigned URLs (https://developers.cloudflare.com/r2/examples/aws/aws-sdk-js-v3/)
-    requestChecksumCalculation: 'WHEN_REQUIRED',
-    responseChecksumValidation: 'WHEN_REQUIRED',
-  });
-}
-
 export async function POST(request: Request) {
-  const missing = [
-    'R2_ACCOUNT_ID',
-    'R2_ACCESS_KEY_ID',
-    'R2_SECRET_ACCESS_KEY',
-    'R2_BUCKET_NAME',
-    'R2_PUBLIC_URL',
-  ].filter((name) => !process.env[name]);
+  const missing = getMissingR2Config();
 
   if (missing.length > 0) {
     return NextResponse.json(

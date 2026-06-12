@@ -11,6 +11,11 @@ const FAVORITES_NAME = 'Favourites';
 
 let cachedCollectionId: string | null = null;
 
+/** The Favourites collection id, if it has been looked up this session. */
+export function getCachedFavoritesCollectionId(): string | null {
+  return cachedCollectionId;
+}
+
 async function findFavoritesCollectionId(): Promise<string | null> {
   if (cachedCollectionId) return cachedCollectionId;
 

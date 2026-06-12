@@ -23,6 +23,8 @@ type LightboxProps = {
   onDelete?: (deletedImageId: string) => void;
   isFavorite?: boolean;
   onToggleFavorite?: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
 };
 
 export default function Lightbox({
@@ -32,6 +34,8 @@ export default function Lightbox({
   onDelete,
   isFavorite = false,
   onToggleFavorite,
+  onPrev,
+  onNext,
 }: LightboxProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
@@ -97,14 +101,18 @@ export default function Lightbox({
     fetchImageTags();
   }, [image.id]);
 
-  // Escape key to close (only if not editing)
+  // Escape to close, arrows to navigate (only if not editing)
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isEditing) {
+      if (isEditing) return;
+      if (e.key === 'Escape') {
         onClose();
+      } else if (!showCollections && !showDeleteConfirm) {
+        if (e.key === 'ArrowLeft' && onPrev) onPrev();
+        if (e.key === 'ArrowRight' && onNext) onNext();
       }
     },
-    [onClose, isEditing]
+    [onClose, isEditing, onPrev, onNext, showCollections, showDeleteConfirm]
   );
 
   useEffect(() => {
@@ -230,7 +238,22 @@ export default function Lightbox({
         .eq('id', image.id);
       
       if (error) throw error;
-      
+
+      // Remove the file from R2 too. Non-fatal if it fails - the row is
+      // already gone, the object just stays orphaned in the bucket.
+      try {
+        const response = await fetch('/api/delete-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ r2Url: image.r2_url }),
+        });
+        if (!response.ok) {
+          console.warn('R2 file deletion failed:', await response.text());
+        }
+      } catch (r2Error) {
+        console.warn('R2 file deletion failed:', r2Error);
+      }
+
       // Notify parent and close
       if (onDelete) {
         onDelete(image.id);
@@ -284,6 +307,30 @@ export default function Lightbox({
             priority
             className="object-contain"
           />
+
+          {/* Prev / next navigation */}
+          {onPrev && (
+            <button
+              onClick={onPrev}
+              className="absolute left-4 top-1/2 -translate-y-1/2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
+              aria-label="Previous image"
+            >
+              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+          )}
+          {onNext && (
+            <button
+              onClick={onNext}
+              className="absolute right-4 top-1/2 -translate-y-1/2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
+              aria-label="Next image"
+            >
+              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          )}
         </div>
 
         {/* Details panel — takes the remaining 1/3 on desktop */}

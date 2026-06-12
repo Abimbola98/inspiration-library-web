@@ -22,6 +22,8 @@ export type FilterState = {
   sources: string[];
   genres: string[];
   filterMode: 'AND' | 'OR';
+  // Show only images in this collection (null = all images)
+  collectionId: string | null;
 };
 
 type FilterBarProps = {
@@ -292,6 +294,122 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
   );
 }
 
+type CollectionOption = {
+  id: string;
+  name: string;
+};
+
+function CollectionDropdown({
+  selectedId,
+  onSelect,
+}: {
+  selectedId: string | null;
+  onSelect: (id: string | null) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [collections, setCollections] = useState<CollectionOption[]>([]);
+  const ref = useRef<HTMLDivElement>(null);
+
+  async function fetchCollections() {
+    const { data } = await supabase.from('collections').select('id, name').order('name');
+    // Pin Favourites to the top
+    const sorted = (data || []).sort((a, b) =>
+      a.name === 'Favourites' ? -1 : b.name === 'Favourites' ? 1 : a.name.localeCompare(b.name)
+    );
+    setCollections(sorted);
+  }
+
+  // Fetch on mount (to resolve the selected name) and refresh when opened
+  useEffect(() => {
+    fetchCollections();
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) fetchCollections();
+  }, [isOpen]);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) {
+        setIsOpen(false);
+      }
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
+
+  const selectedName = collections.find((c) => c.id === selectedId)?.name;
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setIsOpen(!isOpen)}
+        className={`px-3 py-2 rounded-lg text-sm border transition-colors flex items-center gap-1.5 ${
+          selectedId
+            ? 'bg-yellow-900/50 border-yellow-700 text-yellow-300'
+            : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:border-neutral-600'
+        }`}
+      >
+        <svg
+          className="w-4 h-4"
+          fill={selectedId ? 'currentColor' : 'none'}
+          stroke="currentColor"
+          viewBox="0 0 24 24"
+        >
+          <path
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            strokeWidth={2}
+            d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118L2.98 9.11c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
+          />
+        </svg>
+        {selectedName || 'Collections'}
+      </button>
+
+      {isOpen && (
+        <div className="absolute top-full left-0 mt-1 w-64 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden">
+          <div className="max-h-64 overflow-y-auto">
+            {collections.length === 0 ? (
+              <div className="px-3 py-2 text-neutral-500 text-sm">
+                No collections yet. Favourite an image to create one.
+              </div>
+            ) : (
+              collections.map((collection) => {
+                const isSelected = collection.id === selectedId;
+                return (
+                  <button
+                    key={collection.id}
+                    onClick={() => {
+                      onSelect(isSelected ? null : collection.id);
+                      setIsOpen(false);
+                    }}
+                    className={`w-full px-3 py-2 text-left text-sm flex items-center gap-2 hover:bg-neutral-700 ${
+                      isSelected ? 'text-white' : 'text-neutral-300'
+                    }`}
+                  >
+                    <span
+                      className={`w-4 h-4 rounded border flex items-center justify-center flex-shrink-0 ${
+                        isSelected ? 'bg-yellow-600 border-transparent' : 'border-neutral-600'
+                      }`}
+                    >
+                      {isSelected && (
+                        <svg className="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+                        </svg>
+                      )}
+                    </span>
+                    <span className="truncate">{collection.name}</span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function FilterBar({
   filters,
   onChange,
@@ -315,6 +433,7 @@ export default function FilterBar({
 
   const hasActiveFilters =
     filters.searchText ||
+    filters.collectionId !== null ||
     filters.subjects.length > 0 ||
     filters.techniques.length > 0 ||
     filters.mediums.length > 0 ||
@@ -337,6 +456,7 @@ export default function FilterBar({
       sources: [],
       genres: [],
       filterMode: filters.filterMode,
+      collectionId: null,
     });
   }
 
@@ -417,6 +537,12 @@ export default function FilterBar({
           onRemoveFromFilter={(tag) => removeFromFilter('genres', tag)}
           colorClass="bg-orange-900/50 border-orange-700 text-orange-300"
           badgeClass="bg-orange-600"
+        />
+
+        {/* Collection filter */}
+        <CollectionDropdown
+          selectedId={filters.collectionId}
+          onSelect={(id) => onChange({ ...filters, collectionId: id })}
         />
 
         {/* AND/OR toggle */}
