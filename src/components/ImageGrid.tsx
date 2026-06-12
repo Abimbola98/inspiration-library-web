@@ -9,9 +9,11 @@
  * - Batch selection mode
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Masonry from 'react-masonry-css';
+import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
+import { fetchFavoriteImageIds, setFavorite, getCachedFavoritesCollectionId } from '@/lib/favorites';
 import Lightbox from './Lightbox';
 import BatchTagPanel from './BatchTagPanel';
 import FilterBar, { FilterState } from './FilterBar';
@@ -24,6 +26,14 @@ const masonryBreakpoints = {
   640: 2,
 };
 
+// Matches masonryBreakpoints so the browser downloads thumbnails
+// sized to the actual column width instead of full originals
+const thumbnailSizes =
+  '(max-width: 768px) 50vw, (max-width: 1280px) 33vw, (max-width: 1536px) 25vw, 20vw';
+
+// How many images to render at a time; more are added as you scroll
+const PAGE_SIZE = 80;
+
 type ImageWithTags = Image & {
   subjects: string[];
   techniques: string[];
@@ -32,10 +42,21 @@ type ImageWithTags = Image & {
   genres: string[];
 };
 
-export default function ImageGrid() {
+type ImageGridProps = {
+  refreshKey?: number;
+};
+
+export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
   const [images, setImages] = useState<ImageWithTags[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<Image | null>(null);
+
+  // Incremental rendering - only mount this many cards, grow on scroll
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  // Images in the Favourites collection
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   
   // Batch selection state
   const [isSelectMode, setIsSelectMode] = useState(false);
@@ -50,18 +71,59 @@ export default function ImageGrid() {
     sources: [],
     genres: [],
     filterMode: 'AND',
+    collectionId: null,
   });
+
+  // Image ids in the currently filtered collection (null = no collection filter)
+  const [collectionImageIds, setCollectionImageIds] = useState<Set<string> | null>(null);
   
   // Shuffle seed - initialized on mount for shuffle on refresh
   const [shuffleSeed, setShuffleSeed] = useState<number>(() => Date.now());
 
   useEffect(() => {
     fetchImages();
-  }, []);
+  }, [refreshKey]);
+
+  // Fetch the image ids of the selected collection
+  useEffect(() => {
+    if (!filters.collectionId) {
+      setCollectionImageIds(null);
+      return;
+    }
+
+    let cancelled = false;
+
+    (async () => {
+      const ids = new Set<string>();
+      const pageSize = 1000;
+      for (let offset = 0; ; offset += pageSize) {
+        const { data, error } = await supabase
+          .from('collection_images')
+          .select('image_id')
+          .eq('collection_id', filters.collectionId)
+          .range(offset, offset + pageSize - 1);
+
+        if (error || !data) break;
+        data.forEach((row) => ids.add(row.image_id));
+        if (data.length < pageSize) break;
+      }
+
+      if (!cancelled) {
+        setCollectionImageIds(ids);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.collectionId]);
 
   async function fetchImages() {
     setLoading(true);
-    
+
+    // Refresh favourites alongside the images
+    fetchFavoriteImageIds().then(setFavoriteIds);
+
     // Fetch all images
     const { data: imageData, error } = await supabase
       .from('images')
@@ -177,6 +239,13 @@ export default function ImageGrid() {
   const filteredImages = useMemo(() => {
     let result = shuffledImages;
 
+    // Collection filter
+    if (filters.collectionId) {
+      // Ids still loading - show nothing rather than a flash of everything
+      if (!collectionImageIds) return [];
+      result = result.filter((img) => collectionImageIds.has(img.id));
+    }
+
     // Text search (artist or filename)
     if (filters.searchText) {
       const search = filters.searchText.toLowerCase();
@@ -219,7 +288,35 @@ export default function ImageGrid() {
     }
 
     return result;
-  }, [shuffledImages, filters]);
+  }, [shuffledImages, filters, collectionImageIds]);
+
+  // Start from the first page whenever the visible set changes
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [filters, shuffleSeed]);
+
+  // Grow the rendered grid when the sentinel below it scrolls into view
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          setVisibleCount((prev) => prev + PAGE_SIZE);
+        }
+      },
+      { rootMargin: '1500px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, filteredImages.length, visibleCount]);
+
+  const visibleImages = useMemo(
+    () => filteredImages.slice(0, visibleCount),
+    [filteredImages, visibleCount]
+  );
 
   function handleShuffle() {
     setShuffleSeed(Date.now());
@@ -242,6 +339,51 @@ export default function ImageGrid() {
       toggleSelection(image.id);
     } else {
       setSelectedImage(image);
+    }
+  }
+
+  async function toggleFavorite(imageId: string) {
+    const makeFavorite = !favoriteIds.has(imageId);
+
+    // Optimistic update, reverted if the database write fails
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (makeFavorite) {
+        next.add(imageId);
+      } else {
+        next.delete(imageId);
+      }
+      return next;
+    });
+
+    try {
+      await setFavorite(imageId, makeFavorite);
+
+      // If the Favourites collection is being viewed, update it live so
+      // unstarred images drop out of the grid
+      if (filters.collectionId && filters.collectionId === getCachedFavoritesCollectionId()) {
+        setCollectionImageIds((prev) => {
+          if (!prev) return prev;
+          const next = new Set(prev);
+          if (makeFavorite) {
+            next.add(imageId);
+          } else {
+            next.delete(imageId);
+          }
+          return next;
+        });
+      }
+    } catch (error) {
+      console.error('Failed to update favourites:', error);
+      setFavoriteIds((prev) => {
+        const next = new Set(prev);
+        if (makeFavorite) {
+          next.delete(imageId);
+        } else {
+          next.add(imageId);
+        }
+        return next;
+      });
     }
   }
 
@@ -282,7 +424,7 @@ export default function ImageGrid() {
   if (images.length === 0) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-neutral-400">No images found. Run the import script to add some.</div>
+        <div className="text-neutral-400">No images found. Use “Add Images” to upload some.</div>
       </div>
     );
   }
@@ -341,9 +483,9 @@ export default function ImageGrid() {
         className="flex gap-4 w-full"
         columnClassName="flex flex-col gap-4"
       >
-        {filteredImages.map((image) => {
+        {visibleImages.map((image, index) => {
           const isSelected = selectedIds.has(image.id);
-          
+
           return (
             <div
               key={image.id}
@@ -352,10 +494,13 @@ export default function ImageGrid() {
               } ${isSelected ? 'ring-blue-500' : 'ring-transparent'}`}
               onClick={() => handleImageClick(image)}
             >
-              <img
+              <NextImage
                 src={image.r2_url}
                 alt={image.filename}
-                loading="lazy"
+                width={400}
+                height={400}
+                sizes={thumbnailSizes}
+                priority={index < 10}
                 className={`w-full h-auto transition-all duration-300 ${
                   isSelectMode
                     ? isSelected
@@ -390,20 +535,73 @@ export default function ImageGrid() {
                   </span>
                 </div>
               )}
+
+              {/* Favourite button (only in normal mode) */}
+              {!isSelectMode && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFavorite(image.id);
+                  }}
+                  className={`absolute top-2 right-2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-all ${
+                    favoriteIds.has(image.id)
+                      ? 'opacity-100'
+                      : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'
+                  }`}
+                  aria-label={favoriteIds.has(image.id) ? 'Remove from favourites' : 'Add to favourites'}
+                >
+                  <svg
+                    className={`w-5 h-5 ${
+                      favoriteIds.has(image.id) ? 'text-yellow-400' : 'text-white'
+                    }`}
+                    fill={favoriteIds.has(image.id) ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118L2.98 9.11c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
+                    />
+                  </svg>
+                </button>
+              )}
             </div>
           );
         })}
       </Masonry>
 
-      {/* Lightbox */}
-      {selectedImage && (
-        <Lightbox
-          image={selectedImage}
-          onClose={() => setSelectedImage(null)}
-          onUpdate={handleImageUpdate}
-          onDelete={handleImageDelete}
-        />
+      {/* Sentinel that triggers rendering the next batch */}
+      {visibleCount < filteredImages.length && (
+        <div ref={loadMoreRef} className="h-px" />
       )}
+
+      {/* Lightbox */}
+      {selectedImage && (() => {
+        const currentIndex = filteredImages.findIndex((img) => img.id === selectedImage.id);
+        return (
+          <Lightbox
+            key={selectedImage.id}
+            image={selectedImage}
+            onClose={() => setSelectedImage(null)}
+            onUpdate={handleImageUpdate}
+            onDelete={handleImageDelete}
+            isFavorite={favoriteIds.has(selectedImage.id)}
+            onToggleFavorite={() => toggleFavorite(selectedImage.id)}
+            onPrev={
+              currentIndex > 0
+                ? () => setSelectedImage(filteredImages[currentIndex - 1])
+                : undefined
+            }
+            onNext={
+              currentIndex >= 0 && currentIndex < filteredImages.length - 1
+                ? () => setSelectedImage(filteredImages[currentIndex + 1])
+                : undefined
+            }
+          />
+        );
+      })()}
 
       {/* Batch Tag Panel */}
       {isSelectMode && selectedIds.size > 0 && (

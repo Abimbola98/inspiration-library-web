@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useCallback, useState } from 'react';
+import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
 import TagInput from './TagInput';
 import CollectionsPanel from './CollectionsPanel';
@@ -20,9 +21,22 @@ type LightboxProps = {
   onClose: () => void;
   onUpdate?: (updatedImage: Image) => void;
   onDelete?: (deletedImageId: string) => void;
+  isFavorite?: boolean;
+  onToggleFavorite?: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
 };
 
-export default function Lightbox({ image, onClose, onUpdate, onDelete }: LightboxProps) {
+export default function Lightbox({
+  image,
+  onClose,
+  onUpdate,
+  onDelete,
+  isFavorite = false,
+  onToggleFavorite,
+  onPrev,
+  onNext,
+}: LightboxProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
@@ -87,14 +101,18 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
     fetchImageTags();
   }, [image.id]);
 
-  // Escape key to close (only if not editing)
+  // Escape to close, arrows to navigate (only if not editing)
   const handleKeyDown = useCallback(
     (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !isEditing) {
+      if (isEditing) return;
+      if (e.key === 'Escape') {
         onClose();
+      } else if (!showCollections && !showDeleteConfirm) {
+        if (e.key === 'ArrowLeft' && onPrev) onPrev();
+        if (e.key === 'ArrowRight' && onNext) onNext();
       }
     },
-    [onClose, isEditing]
+    [onClose, isEditing, onPrev, onNext, showCollections, showDeleteConfirm]
   );
 
   useEffect(() => {
@@ -220,7 +238,22 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
         .eq('id', image.id);
       
       if (error) throw error;
-      
+
+      // Remove the file from R2 too. Non-fatal if it fails - the row is
+      // already gone, the object just stays orphaned in the bucket.
+      try {
+        const response = await fetch('/api/delete-image', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ r2Url: image.r2_url }),
+        });
+        if (!response.ok) {
+          console.warn('R2 file deletion failed:', await response.text());
+        }
+      } catch (r2Error) {
+        console.warn('R2 file deletion failed:', r2Error);
+      }
+
       // Notify parent and close
       if (onDelete) {
         onDelete(image.id);
@@ -246,15 +279,15 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 md:p-4"
       onClick={isEditing ? undefined : onClose}
     >
       <div
-        className="relative max-w-6xl w-full h-[95vh] md:h-auto md:max-h-[90vh] flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
+        className="relative w-full h-full flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Image container with close button inside */}
-        <div className="relative flex-shrink-0 md:flex-1 flex items-center justify-center bg-black h-[35vh] md:h-auto md:min-h-[300px]">
+        {/* Image container with close button inside — takes 2/3 of the popup on desktop */}
+        <div className="relative flex-shrink-0 md:flex-shrink md:w-2/3 flex items-center justify-center bg-black h-[35vh] md:h-full">
           {/* Close button - now inside image area only */}
           <button
             onClick={onClose}
@@ -266,15 +299,42 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
             </svg>
           </button>
           
-          <img
+          <NextImage
             src={image.r2_url}
             alt={filename}
-            className="max-h-full md:max-h-[85vh] max-w-full object-contain"
+            fill
+            sizes="(max-width: 768px) 100vw, 66vw"
+            priority
+            className="object-contain"
           />
+
+          {/* Prev / next navigation */}
+          {onPrev && (
+            <button
+              onClick={onPrev}
+              className="absolute left-4 top-1/2 -translate-y-1/2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
+              aria-label="Previous image"
+            >
+              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+          )}
+          {onNext && (
+            <button
+              onClick={onNext}
+              className="absolute right-4 top-1/2 -translate-y-1/2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-colors"
+              aria-label="Next image"
+            >
+              <svg className="w-6 h-6 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+          )}
         </div>
 
-        {/* Details panel */}
-        <div className="flex-1 md:flex-shrink-0 w-full md:w-96 flex flex-col min-h-0 overflow-hidden">
+        {/* Details panel — takes the remaining 1/3 on desktop */}
+        <div className="flex-1 md:flex-none w-full md:w-1/3 flex flex-col min-h-0 overflow-hidden">
           {/* Sticky header with filename and edit button */}
           <div className="sticky top-0 bg-neutral-900 p-6 pb-4 border-b border-neutral-800 z-10">
             <div className="flex items-start justify-between gap-2">
@@ -489,9 +549,35 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
                   </p>
                 )}
 
+                {onToggleFavorite && (
+                  <button
+                    onClick={onToggleFavorite}
+                    className={`mt-4 w-full py-2 px-4 rounded-lg font-medium transition-colors flex items-center justify-center gap-2 ${
+                      isFavorite
+                        ? 'bg-yellow-900/50 text-yellow-300 hover:bg-yellow-900/70'
+                        : 'bg-neutral-700 text-white hover:bg-neutral-600'
+                    }`}
+                  >
+                    <svg
+                      className="w-4 h-4"
+                      fill={isFavorite ? 'currentColor' : 'none'}
+                      stroke="currentColor"
+                      viewBox="0 0 24 24"
+                    >
+                      <path
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        strokeWidth={2}
+                        d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118L2.98 9.11c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
+                      />
+                    </svg>
+                    {isFavorite ? 'Favourited' : 'Add to Favourites'}
+                  </button>
+                )}
+
                 <button
                   onClick={handleDownload}
-                  className="mt-4 w-full py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors"
+                  className={`${onToggleFavorite ? 'mt-2' : 'mt-4'} w-full py-2 px-4 bg-white text-black rounded-lg font-medium hover:bg-neutral-200 transition-colors`}
                 >
                   Download
                 </button>

@@ -1,0 +1,18 @@
+[
+  {
+    "AllowedOrigins": [
+      "http://localhost:3000",
+      "https://inspiration-library-web.vercel.app",
+      "https://inspiration-library-web-alexs-projects-66565225.vercel.app",
+      "https://inspiration-library-web-git-main-alexs-projects-66565225.vercel.app"
+    ],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["content-type"],
+    "MaxAgeSeconds": 3600
+  },
+  {
+    "AllowedOrigins": ["*"],
+    "AllowedMethods": ["GET"],
+    "MaxAgeSeconds": 3600
+  }
+]
