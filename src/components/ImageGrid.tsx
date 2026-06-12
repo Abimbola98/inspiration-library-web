@@ -13,6 +13,7 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import Masonry from 'react-masonry-css';
 import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
+import { fetchFavoriteImageIds, setFavorite } from '@/lib/favorites';
 import Lightbox from './Lightbox';
 import BatchTagPanel from './BatchTagPanel';
 import FilterBar, { FilterState } from './FilterBar';
@@ -53,6 +54,9 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
   // Incremental rendering - only mount this many cards, grow on scroll
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
   const loadMoreRef = useRef<HTMLDivElement | null>(null);
+
+  // Images in the Favourites collection
+  const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
   
   // Batch selection state
   const [isSelectMode, setIsSelectMode] = useState(false);
@@ -78,7 +82,10 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
 
   async function fetchImages() {
     setLoading(true);
-    
+
+    // Refresh favourites alongside the images
+    fetchFavoriteImageIds().then(setFavoriteIds);
+
     // Fetch all images
     const { data: imageData, error } = await supabase
       .from('images')
@@ -290,6 +297,36 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
     }
   }
 
+  async function toggleFavorite(imageId: string) {
+    const makeFavorite = !favoriteIds.has(imageId);
+
+    // Optimistic update, reverted if the database write fails
+    setFavoriteIds((prev) => {
+      const next = new Set(prev);
+      if (makeFavorite) {
+        next.add(imageId);
+      } else {
+        next.delete(imageId);
+      }
+      return next;
+    });
+
+    try {
+      await setFavorite(imageId, makeFavorite);
+    } catch (error) {
+      console.error('Failed to update favourites:', error);
+      setFavoriteIds((prev) => {
+        const next = new Set(prev);
+        if (makeFavorite) {
+          next.delete(imageId);
+        } else {
+          next.add(imageId);
+        }
+        return next;
+      });
+    }
+  }
+
   function exitSelectMode() {
     setIsSelectMode(false);
     setSelectedIds(new Set());
@@ -438,6 +475,38 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
                   </span>
                 </div>
               )}
+
+              {/* Favourite button (only in normal mode) */}
+              {!isSelectMode && (
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleFavorite(image.id);
+                  }}
+                  className={`absolute top-2 right-2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-all ${
+                    favoriteIds.has(image.id)
+                      ? 'opacity-100'
+                      : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'
+                  }`}
+                  aria-label={favoriteIds.has(image.id) ? 'Remove from favourites' : 'Add to favourites'}
+                >
+                  <svg
+                    className={`w-5 h-5 ${
+                      favoriteIds.has(image.id) ? 'text-red-500' : 'text-white'
+                    }`}
+                    fill={favoriteIds.has(image.id) ? 'currentColor' : 'none'}
+                    stroke="currentColor"
+                    viewBox="0 0 24 24"
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      strokeWidth={2}
+                      d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"
+                    />
+                  </svg>
+                </button>
+              )}
             </div>
           );
         })}
@@ -455,6 +524,8 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
           onClose={() => setSelectedImage(null)}
           onUpdate={handleImageUpdate}
           onDelete={handleImageDelete}
+          isFavorite={favoriteIds.has(selectedImage.id)}
+          onToggleFavorite={() => toggleFavorite(selectedImage.id)}
         />
       )}
 
