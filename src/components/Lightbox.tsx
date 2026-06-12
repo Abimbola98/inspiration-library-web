@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useCallback, useState } from 'react';
+import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
 import TagInput from './TagInput';
 import CollectionsPanel from './CollectionsPanel';
@@ -246,15 +247,15 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+      className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 md:p-4"
       onClick={isEditing ? undefined : onClose}
     >
       <div
-        className="relative max-w-6xl w-full h-[95vh] md:h-auto md:max-h-[90vh] flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
+        className="relative w-full h-full flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Image container with close button inside */}
-        <div className="relative flex-shrink-0 md:flex-1 flex items-center justify-center bg-black h-[35vh] md:h-auto md:min-h-[300px]">
+        {/* Image container with close button inside — takes 2/3 of the popup on desktop */}
+        <div className="relative flex-shrink-0 md:flex-shrink md:w-2/3 flex items-center justify-center bg-black h-[35vh] md:h-full">
           {/* Close button - now inside image area only */}
           <button
             onClick={onClose}
@@ -266,15 +267,18 @@ export default function Lightbox({ image, onClose, onUpdate, onDelete }: Lightbo
             </svg>
           </button>
           
-          <img
+          <NextImage
             src={image.r2_url}
             alt={filename}
-            className="max-h-full md:max-h-[85vh] max-w-full object-contain"
+            fill
+            sizes="(max-width: 768px) 100vw, 66vw"
+            priority
+            className="object-contain"
           />
         </div>
 
-        {/* Details panel */}
-        <div className="flex-1 md:flex-shrink-0 w-full md:w-96 flex flex-col min-h-0 overflow-hidden">
+        {/* Details panel — takes the remaining 1/3 on desktop */}
+        <div className="flex-1 md:flex-none w-full md:w-1/3 flex flex-col min-h-0 overflow-hidden">
           {/* Sticky header with filename and edit button */}
           <div className="sticky top-0 bg-neutral-900 p-6 pb-4 border-b border-neutral-800 z-10">
             <div className="flex items-start justify-between gap-2">

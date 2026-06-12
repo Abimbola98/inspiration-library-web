@@ -9,8 +9,9 @@
  * - Batch selection mode
  */
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import Masonry from 'react-masonry-css';
+import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
 import Lightbox from './Lightbox';
 import BatchTagPanel from './BatchTagPanel';
@@ -24,6 +25,14 @@ const masonryBreakpoints = {
   640: 2,
 };
 
+// Matches masonryBreakpoints so the browser downloads thumbnails
+// sized to the actual column width instead of full originals
+const thumbnailSizes =
+  '(max-width: 768px) 50vw, (max-width: 1280px) 33vw, (max-width: 1536px) 25vw, 20vw';
+
+// How many images to render at a time; more are added as you scroll
+const PAGE_SIZE = 80;
+
 type ImageWithTags = Image & {
   subjects: string[];
   techniques: string[];
@@ -32,10 +41,18 @@ type ImageWithTags = Image & {
   genres: string[];
 };
 
-export default function ImageGrid() {
+type ImageGridProps = {
+  refreshKey?: number;
+};
+
+export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
   const [images, setImages] = useState<ImageWithTags[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<Image | null>(null);
+
+  // Incremental rendering - only mount this many cards, grow on scroll
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
   
   // Batch selection state
   const [isSelectMode, setIsSelectMode] = useState(false);
@@ -57,7 +74,7 @@ export default function ImageGrid() {
 
   useEffect(() => {
     fetchImages();
-  }, []);
+  }, [refreshKey]);
 
   async function fetchImages() {
     setLoading(true);
@@ -221,6 +238,34 @@ export default function ImageGrid() {
     return result;
   }, [shuffledImages, filters]);
 
+  // Start from the first page whenever the visible set changes
+  useEffect(() => {
+    setVisibleCount(PAGE_SIZE);
+  }, [filters, shuffleSeed]);
+
+  // Grow the rendered grid when the sentinel below it scrolls into view
+  useEffect(() => {
+    const sentinel = loadMoreRef.current;
+    if (!sentinel) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0].isIntersecting) {
+          setVisibleCount((prev) => prev + PAGE_SIZE);
+        }
+      },
+      { rootMargin: '1500px' }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [loading, filteredImages.length, visibleCount]);
+
+  const visibleImages = useMemo(
+    () => filteredImages.slice(0, visibleCount),
+    [filteredImages, visibleCount]
+  );
+
   function handleShuffle() {
     setShuffleSeed(Date.now());
   }
@@ -282,7 +327,7 @@ export default function ImageGrid() {
   if (images.length === 0) {
     return (
       <div className="flex items-center justify-center h-64">
-        <div className="text-neutral-400">No images found. Run the import script to add some.</div>
+        <div className="text-neutral-400">No images found. Use “Add Images” to upload some.</div>
       </div>
     );
   }
@@ -341,9 +386,9 @@ export default function ImageGrid() {
         className="flex gap-4 w-full"
         columnClassName="flex flex-col gap-4"
       >
-        {filteredImages.map((image) => {
+        {visibleImages.map((image, index) => {
           const isSelected = selectedIds.has(image.id);
-          
+
           return (
             <div
               key={image.id}
@@ -352,10 +397,13 @@ export default function ImageGrid() {
               } ${isSelected ? 'ring-blue-500' : 'ring-transparent'}`}
               onClick={() => handleImageClick(image)}
             >
-              <img
+              <NextImage
                 src={image.r2_url}
                 alt={image.filename}
-                loading="lazy"
+                width={400}
+                height={400}
+                sizes={thumbnailSizes}
+                priority={index < 10}
                 className={`w-full h-auto transition-all duration-300 ${
                   isSelectMode
                     ? isSelected
@@ -394,6 +442,11 @@ export default function ImageGrid() {
           );
         })}
       </Masonry>
+
+      {/* Sentinel that triggers rendering the next batch */}
+      {visibleCount < filteredImages.length && (
+        <div ref={loadMoreRef} className="h-px" />
+      )}
 
       {/* Lightbox */}
       {selectedImage && (
