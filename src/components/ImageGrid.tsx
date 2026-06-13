@@ -14,6 +14,7 @@ import Masonry from 'react-masonry-css';
 import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
 import { fetchFavoriteImageIds, setFavorite, getCachedFavoritesCollectionId } from '@/lib/favorites';
+import { useToast } from './Toast';
 import Lightbox from './Lightbox';
 import BatchTagPanel from './BatchTagPanel';
 import FilterBar, { FilterState } from './FilterBar';
@@ -47,6 +48,7 @@ type ImageGridProps = {
 };
 
 export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
+  const { showToast } = useToast();
   const [images, setImages] = useState<ImageWithTags[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<Image | null>(null);
@@ -375,6 +377,7 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
       }
     } catch (error) {
       console.error('Failed to update favourites:', error);
+      showToast('Failed to update favourites', 'error');
       setFavoriteIds((prev) => {
         const next = new Set(prev);
         if (makeFavorite) {

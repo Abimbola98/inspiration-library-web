@@ -410,6 +410,52 @@ function CollectionDropdown({
   );
 }
 
+// Pill colours per filter category (match the dropdown chips)
+const pillColors: Record<string, string> = {
+  search: 'bg-neutral-700 text-neutral-200 border-neutral-600',
+  subjects: 'bg-blue-900/50 text-blue-300 border-blue-700',
+  techniques: 'bg-purple-900/50 text-purple-300 border-purple-700',
+  mediums: 'bg-green-900/50 text-green-300 border-green-700',
+  sources: 'bg-teal-900/50 text-teal-300 border-teal-700',
+  genres: 'bg-orange-900/50 text-orange-300 border-orange-700',
+  collection: 'bg-yellow-900/50 text-yellow-300 border-yellow-700',
+};
+
+function FilterPill({
+  label,
+  colorKey,
+  onRemove,
+}: {
+  label: string;
+  colorKey: string;
+  onRemove: () => void;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full text-xs border ${pillColors[colorKey]}`}
+    >
+      <span className="truncate max-w-[200px]">{label}</span>
+      <button
+        onClick={onRemove}
+        className="flex-shrink-0 rounded-full p-0.5 hover:bg-white/10 transition-colors"
+        aria-label={`Remove ${label} filter`}
+      >
+        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </span>
+  );
+}
+
+const TAG_CATEGORIES: Array<'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres'> = [
+  'subjects',
+  'techniques',
+  'mediums',
+  'sources',
+  'genres',
+];
+
 export default function FilterBar({
   filters,
   onChange,
@@ -417,6 +463,27 @@ export default function FilterBar({
   imageCount,
   filteredCount,
 }: FilterBarProps) {
+  // Resolve the selected collection's name for its pill
+  const [collectionName, setCollectionName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!filters.collectionId) {
+      setCollectionName(null);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .from('collections')
+      .select('name')
+      .eq('id', filters.collectionId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) setCollectionName(data?.name ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.collectionId]);
+
   function toggleTag(category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres', tag: string) {
     const current = filters[category];
     const updated = current.includes(tag)
@@ -600,6 +667,38 @@ export default function FilterBar({
           </button>
         )}
       </div>
+
+      {/* Active filter pills */}
+      {hasActiveFilters && (
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          {filters.searchText && (
+            <FilterPill
+              label={`"${filters.searchText}"`}
+              colorKey="search"
+              onRemove={() => onChange({ ...filters, searchText: '' })}
+            />
+          )}
+
+          {filters.collectionId && (
+            <FilterPill
+              label={collectionName || 'Collection'}
+              colorKey="collection"
+              onRemove={() => onChange({ ...filters, collectionId: null })}
+            />
+          )}
+
+          {TAG_CATEGORIES.flatMap((category) =>
+            filters[category].map((tag) => (
+              <FilterPill
+                key={`${category}:${tag}`}
+                label={tag}
+                colorKey={category}
+                onRemove={() => removeFromFilter(category, tag)}
+              />
+            ))
+          )}
+        </div>
+      )}
 
       {/* Results count */}
       <div className="text-neutral-400 text-sm mt-3">

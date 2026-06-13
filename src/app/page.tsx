@@ -8,8 +8,11 @@ import { useState } from 'react';
 import ImageGrid from '@/components/ImageGrid';
 import CollectionsPanel from '@/components/CollectionsPanel';
 import UploadPanel from '@/components/UploadPanel';
+import BackToTop from '@/components/BackToTop';
+import { useToast } from '@/components/Toast';
 
 export default function Home() {
+  const { showToast } = useToast();
   const [showCollections, setShowCollections] = useState(false);
   const [showUpload, setShowUpload] = useState(false);
   // Bumped after uploads so ImageGrid refetches
@@ -49,7 +52,10 @@ export default function Home() {
       <UploadPanel
         isOpen={showUpload}
         onClose={() => setShowUpload(false)}
-        onComplete={() => setRefreshKey((key) => key + 1)}
+        onComplete={(count) => {
+          setRefreshKey((key) => key + 1);
+          showToast(`Uploaded ${count} image${count > 1 ? 's' : ''}`, 'success');
+        }}
       />
 
       {/* Collections Panel */}
@@ -57,6 +63,9 @@ export default function Home() {
         isOpen={showCollections}
         onClose={() => setShowCollections(false)}
       />
+
+      {/* Floating back-to-top button */}
+      <BackToTop />
     </div>
   );
 }
