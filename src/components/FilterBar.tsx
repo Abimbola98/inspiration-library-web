@@ -410,6 +410,52 @@ function CollectionDropdown({
   );
 }
 
+// Pill colours per filter category (match the dropdown chips)
+const pillColors: Record<string, string> = {
+  search: 'bg-neutral-700 text-neutral-200 border-neutral-600',
+  subjects: 'bg-blue-900/50 text-blue-300 border-blue-700',
+  techniques: 'bg-purple-900/50 text-purple-300 border-purple-700',
+  mediums: 'bg-green-900/50 text-green-300 border-green-700',
+  sources: 'bg-teal-900/50 text-teal-300 border-teal-700',
+  genres: 'bg-orange-900/50 text-orange-300 border-orange-700',
+  collection: 'bg-yellow-900/50 text-yellow-300 border-yellow-700',
+};
+
+function FilterPill({
+  label,
+  colorKey,
+  onRemove,
+}: {
+  label: string;
+  colorKey: string;
+  onRemove: () => void;
+}) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full text-xs border ${pillColors[colorKey]}`}
+    >
+      <span className="truncate max-w-[200px]">{label}</span>
+      <button
+        onClick={onRemove}
+        className="flex-shrink-0 rounded-full p-0.5 hover:bg-white/10 transition-colors"
+        aria-label={`Remove ${label} filter`}
+      >
+        <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+        </svg>
+      </button>
+    </span>
+  );
+}
+
+const TAG_CATEGORIES: Array<'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres'> = [
+  'subjects',
+  'techniques',
+  'mediums',
+  'sources',
+  'genres',
+];
+
 export default function FilterBar({
   filters,
   onChange,
@@ -417,6 +463,30 @@ export default function FilterBar({
   imageCount,
   filteredCount,
 }: FilterBarProps) {
+  // On mobile the tag/collection controls collapse behind a "Filters" toggle
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+
+  // Resolve the selected collection's name for its pill
+  const [collectionName, setCollectionName] = useState<string | null>(null);
+  useEffect(() => {
+    if (!filters.collectionId) {
+      setCollectionName(null);
+      return;
+    }
+    let cancelled = false;
+    supabase
+      .from('collections')
+      .select('name')
+      .eq('id', filters.collectionId)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!cancelled) setCollectionName(data?.name ?? null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [filters.collectionId]);
+
   function toggleTag(category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres', tag: string) {
     const current = filters[category];
     const updated = current.includes(tag)
@@ -440,12 +510,21 @@ export default function FilterBar({
     filters.sources.length > 0 ||
     filters.genres.length > 0;
 
-  const hasTagFilters = 
+  const hasTagFilters =
     filters.subjects.length > 0 ||
     filters.techniques.length > 0 ||
     filters.mediums.length > 0 ||
     filters.sources.length > 0 ||
     filters.genres.length > 0;
+
+  // Number of filters hidden behind the mobile "Filters" toggle (search stays visible)
+  const mobileActiveCount =
+    filters.subjects.length +
+    filters.techniques.length +
+    filters.mediums.length +
+    filters.sources.length +
+    filters.genres.length +
+    (filters.collectionId ? 1 : 0);
 
   function clearFilters() {
     onChange({
@@ -464,14 +543,14 @@ export default function FilterBar({
     <div className="sticky top-0 z-20 bg-neutral-950 pb-4 pt-2 -mx-4 px-4 md:-mx-8 md:px-8">
       {/* Main filter row */}
       <div className="flex flex-wrap items-center gap-2 md:gap-3">
-        {/* Text search */}
-        <div className="relative">
+        {/* Text search — grows to fill the row on mobile, fixed width on desktop */}
+        <div className="relative flex-1 md:flex-none">
           <input
             type="text"
             value={filters.searchText}
             onChange={(e) => onChange({ ...filters, searchText: e.target.value })}
             placeholder="Search..."
-            className="w-40 md:w-56 px-3 py-2 pl-9 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+            className="w-full md:w-56 px-3 py-2 pl-9 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
           />
           <svg
             className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500"
@@ -488,6 +567,32 @@ export default function FilterBar({
           </svg>
         </div>
 
+        {/* Mobile-only Filters toggle (the dropdown cluster collapses behind this) */}
+        <button
+          onClick={() => setMobileFiltersOpen((open) => !open)}
+          className={`md:hidden px-3 py-2 rounded-lg text-sm border transition-colors flex items-center gap-1.5 ${
+            mobileFiltersOpen || mobileActiveCount > 0
+              ? 'bg-neutral-700 border-neutral-600 text-white'
+              : 'bg-neutral-800 border-neutral-700 text-neutral-300'
+          }`}
+        >
+          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2a1 1 0 01-.293.707L15 12.414V19a1 1 0 01-.553.894l-4 2A1 1 0 019 21v-8.586L3.293 6.707A1 1 0 013 6V4z" />
+          </svg>
+          Filters
+          {mobileActiveCount > 0 && (
+            <span className="ml-0.5 px-1.5 py-0.5 rounded bg-neutral-600 text-xs">
+              {mobileActiveCount}
+            </span>
+          )}
+        </button>
+
+        {/* Tag/collection cluster — inline on desktop (contents), collapsible panel on mobile */}
+        <div
+          className={`${
+            mobileFiltersOpen ? 'flex' : 'hidden'
+          } md:contents w-full flex-wrap items-center gap-2 mt-1 p-3 bg-neutral-900 rounded-lg border border-neutral-800`}
+        >
         {/* Tag dropdowns */}
         <TagDropdown
           label="Subjects"
@@ -570,9 +675,11 @@ export default function FilterBar({
             </button>
           </div>
         )}
+        </div>
+        {/* End tag/collection cluster */}
 
-        {/* Spacer */}
-        <div className="flex-1" />
+        {/* Spacer — desktop only (mobile has no inline spacer to keep the row tight) */}
+        <div className="hidden md:block flex-1" />
 
         {/* Shuffle button */}
         <button
@@ -600,6 +707,38 @@ export default function FilterBar({
           </button>
         )}
       </div>
+
+      {/* Active filter pills */}
+      {hasActiveFilters && (
+        <div className="flex flex-wrap items-center gap-2 mt-3">
+          {filters.searchText && (
+            <FilterPill
+              label={`"${filters.searchText}"`}
+              colorKey="search"
+              onRemove={() => onChange({ ...filters, searchText: '' })}
+            />
+          )}
+
+          {filters.collectionId && (
+            <FilterPill
+              label={collectionName || 'Collection'}
+              colorKey="collection"
+              onRemove={() => onChange({ ...filters, collectionId: null })}
+            />
+          )}
+
+          {TAG_CATEGORIES.flatMap((category) =>
+            filters[category].map((tag) => (
+              <FilterPill
+                key={`${category}:${tag}`}
+                label={tag}
+                colorKey={category}
+                onRemove={() => removeFromFilter(category, tag)}
+              />
+            ))
+          )}
+        </div>
+      )}
 
       {/* Results count */}
       <div className="text-neutral-400 text-sm mt-3">

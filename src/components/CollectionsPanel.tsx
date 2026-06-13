@@ -11,6 +11,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase, Collection } from '@/lib/supabase';
+import { useToast } from './Toast';
 
 type CollectionsPanelProps = {
   isOpen: boolean;
@@ -26,6 +27,7 @@ export default function CollectionsPanel({
   imageIdsToAdd,
   onAddComplete,
 }: CollectionsPanelProps) {
+  const { showToast } = useToast();
   const [collections, setCollections] = useState<Collection[]>([]);
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -136,12 +138,14 @@ export default function CollectionsPanel({
 
     if (error) {
       console.error('Error adding to collection:', error);
-      alert('Failed to add to collection');
+      showToast('Failed to add to collection', 'error');
     } else {
+      const count = imageIdsToAdd.length;
+      showToast(`Added ${count} image${count > 1 ? 's' : ''} to collection`, 'success');
       onAddComplete?.();
       fetchCollections();
     }
-    
+
     setAddingTo(null);
   }
 
@@ -155,8 +159,9 @@ export default function CollectionsPanel({
 
     if (error) {
       console.error('Error deleting collection:', error);
-      alert('Failed to delete collection');
+      showToast('Failed to delete collection', 'error');
     } else {
+      showToast('Collection deleted', 'success');
       fetchCollections();
     }
   }

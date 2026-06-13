@@ -13,6 +13,7 @@
 import { useEffect, useCallback, useState } from 'react';
 import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
+import { useToast } from './Toast';
 import TagInput from './TagInput';
 import CollectionsPanel from './CollectionsPanel';
 
@@ -37,10 +38,11 @@ export default function Lightbox({
   onPrev,
   onNext,
 }: LightboxProps) {
+  const { showToast } = useToast();
   const [isEditing, setIsEditing] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
-  
+
   // Form state
   const [filename, setFilename] = useState(image.filename || '');
   const [artist, setArtist] = useState(image.artist || '');
@@ -185,9 +187,10 @@ export default function Lightbox({
       }
 
       setIsEditing(false);
+      showToast('Changes saved', 'success');
     } catch (error) {
       console.error('Error saving:', error);
-      alert('Failed to save changes');
+      showToast('Failed to save changes', 'error');
     } finally {
       setLoading(false);
     }
@@ -258,10 +261,11 @@ export default function Lightbox({
       if (onDelete) {
         onDelete(image.id);
       }
+      showToast('Removed from library', 'success');
       onClose();
     } catch (error) {
       console.error('Delete failed:', error);
-      alert('Failed to delete image');
+      showToast('Failed to delete image', 'error');
     } finally {
       setLoading(false);
       setShowDeleteConfirm(false);

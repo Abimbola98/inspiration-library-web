@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
 import './globals.css';
+import { ToastProvider } from '@/components/Toast';
 
 /**
  * Font Setup
@@ -45,10 +46,12 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body className={inter.className}>
-        {/* Main content area with some padding */}
-        <main className="min-h-screen p-4 md:p-8">
-          {children}
-        </main>
+        <ToastProvider>
+          {/* Main content area with some padding */}
+          <main className="min-h-screen p-4 md:p-8">
+            {children}
+          </main>
+        </ToastProvider>
       </body>
     </html>
   );
