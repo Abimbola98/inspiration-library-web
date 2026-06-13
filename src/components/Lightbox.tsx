@@ -108,7 +108,14 @@ export default function Lightbox({
     (e: KeyboardEvent) => {
       if (isEditing) return;
       if (e.key === 'Escape') {
-        onClose();
+        // Close an open sub-overlay first, falling back to the lightbox itself
+        if (showDeleteConfirm) {
+          setShowDeleteConfirm(false);
+        } else if (showCollections) {
+          setShowCollections(false);
+        } else {
+          onClose();
+        }
       } else if (!showCollections && !showDeleteConfirm) {
         if (e.key === 'ArrowLeft' && onPrev) onPrev();
         if (e.key === 'ArrowRight' && onNext) onNext();
@@ -284,7 +291,10 @@ export default function Lightbox({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 md:p-4"
-      onClick={isEditing ? undefined : onClose}
+      // Only the backdrop closes the lightbox. Disable it while editing or
+      // while a nested overlay (collections panel, delete dialog) is open —
+      // otherwise clicks inside those bubble up here and dismiss the lightbox.
+      onClick={isEditing || showCollections || showDeleteConfirm ? undefined : onClose}
     >
       <div
         className="relative w-full h-full flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
