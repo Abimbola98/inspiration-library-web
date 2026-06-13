@@ -489,6 +489,16 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
         {visibleImages.map((image, index) => {
           const isSelected = selectedIds.has(image.id);
 
+          // Hover overlay shows meaningful info (artist / tags), not the raw
+          // filename — most filenames are screenshots or UUIDs.
+          const overlayTags = [
+            ...image.subjects,
+            ...image.techniques,
+            ...image.mediums,
+            ...image.genres,
+          ].slice(0, 3);
+          const hasOverlayInfo = Boolean(image.artist) || overlayTags.length > 0;
+
           return (
             <div
               key={image.id}
@@ -530,12 +540,27 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
                 </div>
               )}
               
-              {/* Hover overlay (only in normal mode) */}
-              {!isSelectMode && (
-                <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-end p-3">
-                  <span className="text-sm text-white truncate">
-                    {image.filename}
-                  </span>
+              {/* Hover overlay (only in normal mode) — artist + a few tags,
+                  rendered only when there's something worth showing */}
+              {!isSelectMode && hasOverlayInfo && (
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col items-start gap-1 p-3 pt-10">
+                  {image.artist && (
+                    <span className="text-sm font-medium text-white truncate max-w-full">
+                      {image.artist}
+                    </span>
+                  )}
+                  {overlayTags.length > 0 && (
+                    <div className="flex flex-wrap gap-1">
+                      {overlayTags.map((tag) => (
+                        <span
+                          key={tag}
+                          className="px-1.5 py-0.5 rounded text-[10px] bg-white/20 text-white"
+                        >
+                          {tag}
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
               )}
 
