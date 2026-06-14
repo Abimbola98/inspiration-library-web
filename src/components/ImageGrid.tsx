@@ -19,21 +19,62 @@ import Lightbox from './Lightbox';
 import BatchTagPanel from './BatchTagPanel';
 import FilterBar, { FilterState } from './FilterBar';
 
-const masonryBreakpoints = {
-  default: 5,
-  1536: 4,
-  1280: 3,
-  768: 2,
-  640: 2,
-};
+// Thumbnail density presets — column counts per breakpoint, plus a matching
+// `sizes` hint so the browser fetches an appropriately sized optimized image.
+type Density = 'large' | 'medium' | 'small';
 
-// Matches masonryBreakpoints so the browser downloads thumbnails
-// sized to the actual column width instead of full originals
-const thumbnailSizes =
-  '(max-width: 768px) 50vw, (max-width: 1280px) 33vw, (max-width: 1536px) 25vw, 20vw';
+const DENSITY_PRESETS: Record<Density, { breakpoints: Record<string, number>; sizes: string }> = {
+  large: {
+    breakpoints: { default: 3, 1536: 3, 1280: 2, 768: 2, 640: 1 },
+    sizes: '(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw',
+  },
+  medium: {
+    breakpoints: { default: 5, 1536: 4, 1280: 3, 768: 2, 640: 2 },
+    sizes: '(max-width: 768px) 50vw, (max-width: 1280px) 33vw, (max-width: 1536px) 25vw, 20vw',
+  },
+  small: {
+    breakpoints: { default: 7, 1536: 6, 1280: 4, 768: 3, 640: 2 },
+    sizes: '(max-width: 768px) 33vw, (max-width: 1280px) 25vw, 16vw',
+  },
+};
 
 // How many images to render at a time; more are added as you scroll
 const PAGE_SIZE = 80;
+
+// Skeleton placeholder aspect ratios (varied so the loading grid looks natural)
+const SKELETON_RATIOS = ['75%', '100%', '133%', '66%', '120%', '90%'];
+
+// An n×n grid icon used for the density control (more cells = denser)
+function DensityIcon({ n }: { n: number }) {
+  const cells = [];
+  const step = 24 / n;
+  const gap = step * 0.16;
+  for (let r = 0; r < n; r++) {
+    for (let c = 0; c < n; c++) {
+      cells.push(
+        <rect
+          key={`${r}-${c}`}
+          x={c * step + gap}
+          y={r * step + gap}
+          width={step - 2 * gap}
+          height={step - 2 * gap}
+          rx={1}
+        />
+      );
+    }
+  }
+  return (
+    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+      {cells}
+    </svg>
+  );
+}
+
+const DENSITY_OPTIONS: Array<{ value: Density; cells: number; label: string }> = [
+  { value: 'large', cells: 2, label: 'Large thumbnails' },
+  { value: 'medium', cells: 3, label: 'Medium thumbnails' },
+  { value: 'small', cells: 4, label: 'Small thumbnails' },
+];
 
 type ImageWithTags = Image & {
   subjects: string[];
@@ -43,15 +84,165 @@ type ImageWithTags = Image & {
   genres: string[];
 };
 
-type ImageGridProps = {
-  refreshKey?: number;
+type GridCardProps = {
+  image: ImageWithTags;
+  priority: boolean;
+  sizes: string;
+  isSelectMode: boolean;
+  isSelected: boolean;
+  isFavorite: boolean;
+  isPopping: boolean;
+  onOpen: () => void;
+  onToggleFavorite: () => void;
 };
 
-export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
+function GridCard({
+  image,
+  priority,
+  sizes,
+  isSelectMode,
+  isSelected,
+  isFavorite,
+  isPopping,
+  onOpen,
+  onToggleFavorite,
+}: GridCardProps) {
+  const [loaded, setLoaded] = useState(false);
+
+  // Hover overlay shows meaningful info (artist / tags), not the raw filename
+  const overlayTags = [
+    ...image.subjects,
+    ...image.techniques,
+    ...image.mediums,
+    ...image.genres,
+  ].slice(0, 3);
+  const hasOverlayInfo = Boolean(image.artist) || overlayTags.length > 0;
+
+  const imgState = !loaded
+    ? 'opacity-0'
+    : isSelectMode
+      ? isSelected
+        ? 'opacity-100'
+        : 'opacity-60 hover:opacity-80'
+      : 'opacity-100 group-hover:scale-105';
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      aria-label={isSelectMode ? 'Toggle selection' : 'Open image'}
+      onClick={onOpen}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          onOpen();
+        }
+      }}
+      className={`relative group cursor-pointer overflow-hidden rounded-lg bg-neutral-900 focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400 ${
+        isSelectMode ? 'ring-2 ring-offset-2 ring-offset-neutral-950' : ''
+      } ${isSelected ? 'ring-blue-500' : 'ring-transparent'}`}
+    >
+      {/* Skeleton placeholder until the image decodes */}
+      {!loaded && <div className="absolute inset-0 bg-neutral-800/70 animate-pulse" />}
+
+      <NextImage
+        src={image.r2_url}
+        alt={image.artist || 'Image'}
+        width={image.width || 400}
+        height={image.height || 400}
+        sizes={sizes}
+        priority={priority}
+        onLoad={() => setLoaded(true)}
+        className={`w-full h-auto transition-all duration-300 ${imgState}`}
+      />
+
+      {/* Selection checkbox indicator */}
+      {isSelectMode && (
+        <div
+          className={`absolute top-2 left-2 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
+            isSelected ? 'bg-blue-500 border-blue-500' : 'bg-black/50 border-white/50'
+          }`}
+        >
+          {isSelected && (
+            <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
+            </svg>
+          )}
+        </div>
+      )}
+
+      {/* Hover overlay (normal mode) — artist + a few tags */}
+      {!isSelectMode && hasOverlayInfo && (
+        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col items-start gap-1 p-3 pt-10">
+          {image.artist && (
+            <span className="text-sm font-medium text-white truncate max-w-full">{image.artist}</span>
+          )}
+          {overlayTags.length > 0 && (
+            <div className="flex flex-wrap gap-1">
+              {overlayTags.map((tag) => (
+                <span key={tag} className="px-1.5 py-0.5 rounded text-[10px] bg-white/20 text-white">
+                  {tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Favourite button (normal mode) */}
+      {!isSelectMode && (
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onToggleFavorite();
+          }}
+          className={`absolute top-2 right-2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-all ${
+            isFavorite ? 'opacity-100' : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'
+          }`}
+          aria-label={isFavorite ? 'Remove from favourites' : 'Add to favourites'}
+        >
+          <svg
+            className={`w-5 h-5 ${isFavorite ? 'text-yellow-400' : 'text-white'} ${isPopping ? 'star-pop' : ''}`}
+            fill={isFavorite ? 'currentColor' : 'none'}
+            stroke="currentColor"
+            viewBox="0 0 24 24"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118L2.98 9.11c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
+            />
+          </svg>
+        </button>
+      )}
+    </div>
+  );
+}
+
+type ImageGridProps = {
+  refreshKey?: number;
+  // Set when the user picks "View" on a collection in the Collections panel
+  // ({ id, nonce } so re-selecting the same collection still re-triggers)
+  collectionView?: { id: string; nonce: number } | null;
+};
+
+export default function ImageGrid({ refreshKey = 0, collectionView = null }: ImageGridProps) {
   const { showToast } = useToast();
   const [images, setImages] = useState<ImageWithTags[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedImage, setSelectedImage] = useState<Image | null>(null);
+
+  // Thumbnail density (persisted)
+  const [density, setDensity] = useState<Density>('medium');
+  useEffect(() => {
+    const saved = localStorage.getItem('gridDensity') as Density | null;
+    if (saved && saved in DENSITY_PRESETS) setDensity(saved);
+  }, []);
+  function changeDensity(next: Density) {
+    setDensity(next);
+    localStorage.setItem('gridDensity', next);
+  }
 
   // Incremental rendering - only mount this many cards, grow on scroll
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
@@ -59,6 +250,8 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
 
   // Images in the Favourites collection
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+  // Id whose star should play the pop animation (the one just favourited)
+  const [poppingId, setPoppingId] = useState<string | null>(null);
   
   // Batch selection state
   const [isSelectMode, setIsSelectMode] = useState(false);
@@ -85,6 +278,15 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
   useEffect(() => {
     fetchImages();
   }, [refreshKey]);
+
+  // Apply a collection filter requested from the Collections panel's "View"
+  useEffect(() => {
+    if (collectionView) {
+      setFilters((prev) => ({ ...prev, collectionId: collectionView.id }));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [collectionView?.nonce]);
 
   // Fetch the image ids of the selected collection
   useEffect(() => {
@@ -347,6 +549,12 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
   async function toggleFavorite(imageId: string) {
     const makeFavorite = !favoriteIds.has(imageId);
 
+    // Pop animation only when turning a star on
+    if (makeFavorite) {
+      setPoppingId(imageId);
+      setTimeout(() => setPoppingId((id) => (id === imageId ? null : id)), 300);
+    }
+
     // Optimistic update, reverted if the database write fails
     setFavoriteIds((prev) => {
       const next = new Set(prev);
@@ -418,16 +626,31 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-neutral-400">Loading...</div>
+      <div className="pt-2">
+        <Masonry
+          breakpointCols={DENSITY_PRESETS[density].breakpoints}
+          className="flex gap-4 w-full"
+          columnClassName="flex flex-col gap-4"
+        >
+          {Array.from({ length: 24 }).map((_, i) => (
+            <div
+              key={i}
+              className="rounded-lg bg-neutral-800/70 animate-pulse"
+              style={{ paddingBottom: SKELETON_RATIOS[i % SKELETON_RATIOS.length] }}
+            />
+          ))}
+        </Masonry>
       </div>
     );
   }
 
   if (images.length === 0) {
     return (
-      <div className="flex items-center justify-center h-64">
-        <div className="text-neutral-400">No images found. Use “Add Images” to upload some.</div>
+      <div className="flex flex-col items-center justify-center h-64 text-center gap-3">
+        <svg className="w-12 h-12 text-neutral-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+        <div className="text-neutral-400">No images yet. Use “Add Images” to upload some.</div>
       </div>
     );
   }
@@ -443,161 +666,105 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
         filteredCount={filteredImages.length}
       />
 
-      {/* Selection toolbar */}
-      {isSelectMode ? (
-        <div className="sticky top-[88px] z-10 flex items-center gap-4 mb-4 p-3 bg-neutral-800 rounded-lg">
-          <span className="text-white text-sm font-medium">
-            {selectedIds.size} selected
-          </span>
-          <button
-            onClick={selectAll}
-            className="text-sm text-blue-400 hover:text-blue-300"
-          >
-            Select all ({filteredImages.length.toLocaleString()})
-          </button>
-          <button
-            onClick={exitSelectMode}
-            className="text-sm text-neutral-400 hover:text-white"
-          >
-            Cancel
-          </button>
-        </div>
-      ) : (
-        <div className="mb-4">
+      {/* Toolbar: batch-select entry / selection controls + density control */}
+      <div className="flex items-center justify-between gap-3 mb-4">
+        {isSelectMode ? (
+          <div className="flex items-center gap-4 p-2 px-3 bg-neutral-800 rounded-lg">
+            <span className="text-white text-sm font-medium">
+              {selectedIds.size} selected
+            </span>
+            <button
+              onClick={selectAll}
+              className="text-sm text-blue-400 hover:text-blue-300"
+            >
+              Select all ({filteredImages.length.toLocaleString()})
+            </button>
+            <button
+              onClick={exitSelectMode}
+              className="text-sm text-neutral-400 hover:text-white"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : (
           <button
             onClick={() => setIsSelectMode(true)}
-            className="text-sm text-blue-400 hover:text-blue-300"
+            className="px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-neutral-300 text-sm hover:border-neutral-600 hover:text-white transition-colors flex items-center gap-2"
           >
-            Batch tag
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2m-3 7l2 2 4-4" />
+            </svg>
+            Select &amp; tag
           </button>
+        )}
+
+        {/* Density control */}
+        <div className="flex items-center gap-0.5 bg-neutral-800 rounded-lg p-0.5">
+          {DENSITY_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              onClick={() => changeDensity(opt.value)}
+              aria-label={opt.label}
+              aria-pressed={density === opt.value}
+              className={`p-1.5 rounded transition-colors ${
+                density === opt.value
+                  ? 'bg-neutral-600 text-white'
+                  : 'text-neutral-400 hover:text-white'
+              }`}
+            >
+              <DensityIcon n={opt.cells} />
+            </button>
+          ))}
         </div>
-      )}
+      </div>
 
       {/* No results message */}
       {filteredImages.length === 0 && (
-        <div className="flex items-center justify-center h-64">
+        <div className="flex flex-col items-center justify-center h-64 text-center gap-3">
+          <svg className="w-12 h-12 text-neutral-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+          </svg>
           <div className="text-neutral-400">No images match your filters.</div>
+          <button
+            onClick={() =>
+              setFilters({
+                searchText: '',
+                subjects: [],
+                techniques: [],
+                mediums: [],
+                sources: [],
+                genres: [],
+                filterMode: filters.filterMode,
+                collectionId: null,
+              })
+            }
+            className="px-3 py-1.5 bg-neutral-800 border border-neutral-700 rounded-lg text-sm text-neutral-300 hover:text-white hover:border-neutral-600 transition-colors"
+          >
+            Clear filters
+          </button>
         </div>
       )}
 
       {/* Masonry Grid */}
       <Masonry
-        breakpointCols={masonryBreakpoints}
+        breakpointCols={DENSITY_PRESETS[density].breakpoints}
         className="flex gap-4 w-full"
         columnClassName="flex flex-col gap-4"
       >
-        {visibleImages.map((image, index) => {
-          const isSelected = selectedIds.has(image.id);
-
-          // Hover overlay shows meaningful info (artist / tags), not the raw
-          // filename — most filenames are screenshots or UUIDs.
-          const overlayTags = [
-            ...image.subjects,
-            ...image.techniques,
-            ...image.mediums,
-            ...image.genres,
-          ].slice(0, 3);
-          const hasOverlayInfo = Boolean(image.artist) || overlayTags.length > 0;
-
-          return (
-            <div
-              key={image.id}
-              className={`relative group cursor-pointer overflow-hidden rounded-lg bg-neutral-900 ${
-                isSelectMode ? 'ring-2 ring-offset-2 ring-offset-neutral-950' : ''
-              } ${isSelected ? 'ring-blue-500' : 'ring-transparent'}`}
-              onClick={() => handleImageClick(image)}
-            >
-              <NextImage
-                src={image.r2_url}
-                alt={image.filename}
-                width={400}
-                height={400}
-                sizes={thumbnailSizes}
-                priority={index < 10}
-                className={`w-full h-auto transition-all duration-300 ${
-                  isSelectMode
-                    ? isSelected
-                      ? 'opacity-100'
-                      : 'opacity-60 hover:opacity-80'
-                    : 'group-hover:scale-105'
-                }`}
-              />
-              
-              {/* Selection checkbox indicator */}
-              {isSelectMode && (
-                <div
-                  className={`absolute top-2 left-2 w-6 h-6 rounded-full border-2 flex items-center justify-center transition-colors ${
-                    isSelected
-                      ? 'bg-blue-500 border-blue-500'
-                      : 'bg-black/50 border-white/50'
-                  }`}
-                >
-                  {isSelected && (
-                    <svg className="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
-                    </svg>
-                  )}
-                </div>
-              )}
-              
-              {/* Hover overlay (only in normal mode) — artist + a few tags,
-                  rendered only when there's something worth showing */}
-              {!isSelectMode && hasOverlayInfo && (
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col items-start gap-1 p-3 pt-10">
-                  {image.artist && (
-                    <span className="text-sm font-medium text-white truncate max-w-full">
-                      {image.artist}
-                    </span>
-                  )}
-                  {overlayTags.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {overlayTags.map((tag) => (
-                        <span
-                          key={tag}
-                          className="px-1.5 py-0.5 rounded text-[10px] bg-white/20 text-white"
-                        >
-                          {tag}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-
-              {/* Favourite button (only in normal mode) */}
-              {!isSelectMode && (
-                <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    toggleFavorite(image.id);
-                  }}
-                  className={`absolute top-2 right-2 z-10 p-2 rounded-full bg-black/50 hover:bg-black/70 transition-all ${
-                    favoriteIds.has(image.id)
-                      ? 'opacity-100'
-                      : 'opacity-100 md:opacity-0 md:group-hover:opacity-100'
-                  }`}
-                  aria-label={favoriteIds.has(image.id) ? 'Remove from favourites' : 'Add to favourites'}
-                >
-                  <svg
-                    className={`w-5 h-5 ${
-                      favoriteIds.has(image.id) ? 'text-yellow-400' : 'text-white'
-                    }`}
-                    fill={favoriteIds.has(image.id) ? 'currentColor' : 'none'}
-                    stroke="currentColor"
-                    viewBox="0 0 24 24"
-                  >
-                    <path
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                      strokeWidth={2}
-                      d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118L2.98 9.11c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
-                    />
-                  </svg>
-                </button>
-              )}
-            </div>
-          );
-        })}
+        {visibleImages.map((image, index) => (
+          <GridCard
+            key={image.id}
+            image={image}
+            priority={index < 10}
+            sizes={DENSITY_PRESETS[density].sizes}
+            isSelectMode={isSelectMode}
+            isSelected={selectedIds.has(image.id)}
+            isFavorite={favoriteIds.has(image.id)}
+            isPopping={poppingId === image.id}
+            onOpen={() => handleImageClick(image)}
+            onToggleFavorite={() => toggleFavorite(image.id)}
+          />
+        ))}
       </Masonry>
 
       {/* Sentinel that triggers rendering the next batch */}
@@ -610,13 +777,14 @@ export default function ImageGrid({ refreshKey = 0 }: ImageGridProps) {
         const currentIndex = filteredImages.findIndex((img) => img.id === selectedImage.id);
         return (
           <Lightbox
-            key={selectedImage.id}
             image={selectedImage}
             onClose={() => setSelectedImage(null)}
             onUpdate={handleImageUpdate}
             onDelete={handleImageDelete}
             isFavorite={favoriteIds.has(selectedImage.id)}
             onToggleFavorite={() => toggleFavorite(selectedImage.id)}
+            index={currentIndex >= 0 ? currentIndex + 1 : undefined}
+            total={filteredImages.length}
             onPrev={
               currentIndex > 0
                 ? () => setSelectedImage(filteredImages[currentIndex - 1])

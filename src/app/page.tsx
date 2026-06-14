@@ -17,6 +17,8 @@ export default function Home() {
   const [showUpload, setShowUpload] = useState(false);
   // Bumped after uploads so ImageGrid refetches
   const [refreshKey, setRefreshKey] = useState(0);
+  // Set when "View" is picked on a collection, to filter the grid to it
+  const [collectionView, setCollectionView] = useState<{ id: string; nonce: number } | null>(null);
 
   return (
     <div>
@@ -46,7 +48,7 @@ export default function Home() {
       </header>
 
       {/* Main image grid with filters */}
-      <ImageGrid refreshKey={refreshKey} />
+      <ImageGrid refreshKey={refreshKey} collectionView={collectionView} />
 
       {/* Upload Panel */}
       <UploadPanel
@@ -62,6 +64,9 @@ export default function Home() {
       <CollectionsPanel
         isOpen={showCollections}
         onClose={() => setShowCollections(false)}
+        onViewCollection={(id) =>
+          setCollectionView({ id, nonce: Date.now() })
+        }
       />
 
       {/* Floating back-to-top button */}
