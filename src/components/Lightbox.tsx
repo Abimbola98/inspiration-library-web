@@ -59,6 +59,10 @@ export default function Lightbox({
   const [sources, setSources] = useState<string[]>([]);
   const [genres, setGenres] = useState<string[]>([]);
   
+  // Collections this image belongs to
+  const [imageCollections, setImageCollections] = useState<{ id: string; name: string }[]>([]);
+  const [removingCollectionId, setRemovingCollectionId] = useState<string | null>(null);
+
   // Loading states
   const [loading, setLoading] = useState(false);
   const [tagsLoading, setTagsLoading] = useState(true);
@@ -118,6 +122,44 @@ export default function Lightbox({
     
     fetchImageTags();
   }, [image.id]);
+
+  // Fetch which collections this image is in
+  const fetchImageCollections = useCallback(async () => {
+    const { data } = await supabase
+      .from('collection_images')
+      .select('collections(id, name)')
+      .eq('image_id', image.id);
+
+    setImageCollections(
+      (data || [])
+        .map((row: any) => row.collections)
+        .filter(Boolean)
+        .map((c: any) => ({ id: c.id, name: c.name }))
+    );
+  }, [image.id]);
+
+  useEffect(() => {
+    fetchImageCollections();
+  }, [fetchImageCollections]);
+
+  // Remove this image from a collection
+  async function removeFromCollection(collectionId: string, collectionName: string) {
+    setRemovingCollectionId(collectionId);
+    const { error } = await supabase
+      .from('collection_images')
+      .delete()
+      .eq('collection_id', collectionId)
+      .eq('image_id', image.id);
+
+    if (error) {
+      console.error('Error removing from collection:', error);
+      showToast('Failed to remove from collection', 'error');
+    } else {
+      setImageCollections((prev) => prev.filter((c) => c.id !== collectionId));
+      showToast(`Removed from ${collectionName}`, 'success');
+    }
+    setRemovingCollectionId(null);
+  }
 
   // Escape to close, arrows to navigate (only if not editing)
   const handleKeyDown = useCallback(
@@ -304,6 +346,9 @@ export default function Lightbox({
     genres: 'bg-orange-900/50 text-orange-300',
   };
 
+  // Portrait images get more vertical room on mobile (where the layout stacks)
+  const isPortrait = Boolean(image.width && image.height && image.height > image.width);
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 md:p-4"
@@ -316,8 +361,13 @@ export default function Lightbox({
         className="lightbox-enter relative w-full h-full flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Image container with close button inside — takes 2/3 of the popup on desktop */}
-        <div className="relative flex-shrink-0 md:flex-shrink md:w-2/3 flex items-center justify-center bg-black h-[35vh] md:h-full">
+        {/* Image container with close button inside — takes 2/3 of the popup on desktop.
+            On mobile, portrait images get a taller box so they're not tiny. */}
+        <div
+          className={`relative flex-shrink-0 md:flex-shrink md:w-2/3 flex items-center justify-center bg-black md:h-full ${
+            isPortrait ? 'h-[60vh]' : 'h-[35vh]'
+          }`}
+        >
           {/* Close button - now inside image area only */}
           <button
             onClick={onClose}
@@ -601,6 +651,33 @@ export default function Lightbox({
                   </p>
                 )}
 
+                {/* Collections this image is in (with remove) */}
+                {imageCollections.length > 0 && (
+                  <div>
+                    <span className="text-neutral-400 block mb-1">In collections</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {imageCollections.map((c) => (
+                        <span
+                          key={c.id}
+                          className="inline-flex items-center gap-1 pl-2.5 pr-1 py-1 rounded-full text-xs bg-neutral-800 border border-neutral-700 text-neutral-200"
+                        >
+                          {c.name}
+                          <button
+                            onClick={() => removeFromCollection(c.id, c.name)}
+                            disabled={removingCollectionId === c.id}
+                            className="flex-shrink-0 rounded-full p-0.5 hover:bg-white/10 transition-colors disabled:opacity-50"
+                            aria-label={`Remove from ${c.name}`}
+                          >
+                            <svg className="w-3 h-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {onToggleFavorite && (
                   <button
                     onClick={onToggleFavorite}
@@ -664,7 +741,10 @@ export default function Lightbox({
         isOpen={showCollections}
         onClose={() => setShowCollections(false)}
         imageIdsToAdd={[image.id]}
-        onAddComplete={() => setShowCollections(false)}
+        onAddComplete={() => {
+          setShowCollections(false);
+          fetchImageCollections();
+        }}
       />
 
       {/* Delete Confirmation Dialog */}
