@@ -26,6 +26,8 @@ type LightboxProps = {
   onToggleFavorite?: () => void;
   onPrev?: () => void;
   onNext?: () => void;
+  index?: number;
+  total?: number;
 };
 
 export default function Lightbox({
@@ -37,11 +39,15 @@ export default function Lightbox({
   onToggleFavorite,
   onPrev,
   onNext,
+  index,
+  total,
 }: LightboxProps) {
   const { showToast } = useToast();
   const [isEditing, setIsEditing] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
+  // Whether the current image has finished loading (for the nav loading state)
+  const [imgLoaded, setImgLoaded] = useState(false);
 
   // Form state
   const [filename, setFilename] = useState(image.filename || '');
@@ -56,6 +62,16 @@ export default function Lightbox({
   // Loading states
   const [loading, setLoading] = useState(false);
   const [tagsLoading, setTagsLoading] = useState(true);
+
+  // Reset per-image state when navigating prev/next (the component is no longer
+  // remounted per image, so state initializers don't re-run on their own)
+  useEffect(() => {
+    setFilename(image.filename || '');
+    setArtist(image.artist || '');
+    setNotes(image.notes || '');
+    setIsEditing(false);
+    setImgLoaded(false);
+  }, [image.id, image.filename, image.artist, image.notes]);
 
   // Fetch existing tags on mount
   useEffect(() => {
@@ -108,7 +124,14 @@ export default function Lightbox({
     (e: KeyboardEvent) => {
       if (isEditing) return;
       if (e.key === 'Escape') {
-        onClose();
+        // Close an open sub-overlay first, falling back to the lightbox itself
+        if (showDeleteConfirm) {
+          setShowDeleteConfirm(false);
+        } else if (showCollections) {
+          setShowCollections(false);
+        } else {
+          onClose();
+        }
       } else if (!showCollections && !showDeleteConfirm) {
         if (e.key === 'ArrowLeft' && onPrev) onPrev();
         if (e.key === 'ArrowRight' && onNext) onNext();
@@ -284,10 +307,13 @@ export default function Lightbox({
   return (
     <div
       className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 md:p-4"
-      onClick={isEditing ? undefined : onClose}
+      // Only the backdrop closes the lightbox. Disable it while editing or
+      // while a nested overlay (collections panel, delete dialog) is open —
+      // otherwise clicks inside those bubble up here and dismiss the lightbox.
+      onClick={isEditing || showCollections || showDeleteConfirm ? undefined : onClose}
     >
       <div
-        className="relative w-full h-full flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
+        className="lightbox-enter relative w-full h-full flex flex-col md:flex-row bg-neutral-900 rounded-xl overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Image container with close button inside — takes 2/3 of the popup on desktop */}
@@ -302,14 +328,32 @@ export default function Lightbox({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
           </button>
-          
+
+          {/* Position counter */}
+          {index && total ? (
+            <div className="absolute top-4 left-4 z-10 px-2.5 py-1 rounded-full bg-black/50 text-white text-xs font-medium">
+              {index} / {total.toLocaleString()}
+            </div>
+          ) : null}
+
+          {/* Loading spinner while the image decodes (shown on open and on nav) */}
+          {!imgLoaded && (
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="w-8 h-8 border-2 border-white/30 border-t-white/90 rounded-full animate-spin" />
+            </div>
+          )}
+
           <NextImage
+            key={image.id}
             src={image.r2_url}
-            alt={filename}
+            alt={artist || 'Image'}
             fill
             sizes="(max-width: 768px) 100vw, 66vw"
             priority
-            className="object-contain"
+            onLoad={() => setImgLoaded(true)}
+            className={`object-contain transition-opacity duration-300 ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            }`}
           />
 
           {/* Prev / next navigation */}
@@ -470,7 +514,11 @@ export default function Lightbox({
                 )}
 
                 {tagsLoading ? (
-                  <div className="text-neutral-500">Loading tags...</div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {['w-16', 'w-20', 'w-12', 'w-24', 'w-14'].map((w, i) => (
+                      <div key={i} className={`h-5 ${w} rounded bg-neutral-800 animate-pulse`} />
+                    ))}
+                  </div>
                 ) : (
                   <>
                     {subjects.length > 0 && (

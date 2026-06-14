@@ -20,6 +20,8 @@ export type Image = {
   artist: string | null;
   source: string | null; // Legacy text field, kept for backwards compatibility
   notes: string | null;
+  width: number | null;   // Natural pixel dimensions (added via schema migration);
+  height: number | null;  // used to reserve grid space and avoid masonry reflow
   created_at: string;
   updated_at: string;
   // Populated by joining with junction tables

@@ -31,6 +31,23 @@ const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const PRESIGN_BATCH_SIZE = 50;
 const UPLOAD_CONCURRENCY = 4;
 
+// Read an image file's natural pixel dimensions in the browser (best-effort)
+function readImageDimensions(file: File): Promise<{ width: number; height: number } | null> {
+  return new Promise((resolve) => {
+    const url = URL.createObjectURL(file);
+    const img = new window.Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve({ width: img.naturalWidth, height: img.naturalHeight });
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(null);
+    };
+    img.src = url;
+  });
+}
+
 export default function UploadPanel({ isOpen, onClose, onComplete }: UploadPanelProps) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const [isUploading, setIsUploading] = useState(false);
@@ -137,10 +154,19 @@ export default function UploadPanel({ isOpen, onClose, onComplete }: UploadPanel
               throw new Error(`Storage upload failed (${putResponse.status})`);
             }
 
-            const { error: dbError } = await supabase.from('images').insert({
+            const dims = await readImageDimensions(item.file);
+            let { error: dbError } = await supabase.from('images').insert({
               filename: item.file.name,
               r2_url: target.publicUrl,
+              ...(dims ? { width: dims.width, height: dims.height } : {}),
             });
+            // If the width/height columns haven't been added yet, retry without them
+            if (dbError && dims && /column|width|height/i.test(dbError.message)) {
+              ({ error: dbError } = await supabase.from('images').insert({
+                filename: item.file.name,
+                r2_url: target.publicUrl,
+              }));
+            }
             if (dbError) {
               throw new Error(`Saved to storage but database entry failed: ${dbError.message}`);
             }
