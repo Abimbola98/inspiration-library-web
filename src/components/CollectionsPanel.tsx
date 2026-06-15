@@ -37,6 +37,41 @@ export default function CollectionsPanel({
   const [newName, setNewName] = useState('');
   const [addingTo, setAddingTo] = useState<string | null>(null);
 
+  // Drag-and-drop reordering
+  const [dragIndex, setDragIndex] = useState<number | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+
+  function handleDrop(targetIndex: number) {
+    setOverIndex(null);
+    if (dragIndex === null || dragIndex === targetIndex) {
+      setDragIndex(null);
+      return;
+    }
+    const reordered = [...collections];
+    const [moved] = reordered.splice(dragIndex, 1);
+    reordered.splice(targetIndex, 0, moved);
+    setDragIndex(null);
+    setCollections(reordered);
+    persistOrder(reordered);
+  }
+
+  // Write the new order back as `position` values (best-effort)
+  async function persistOrder(ordered: Collection[]) {
+    const results = await Promise.all(
+      ordered.map((c, i) =>
+        supabase.from('collections').update({ position: i }).eq('id', c.id)
+      )
+    );
+    const failed = results.find((r) => r.error);
+    if (failed?.error) {
+      if (/position|column/i.test(failed.error.message)) {
+        showToast('Run the collection-order migration to save ordering', 'error');
+      } else {
+        showToast('Failed to save new order', 'error');
+      }
+    }
+  }
+
   useEffect(() => {
     if (isOpen) {
       fetchCollections();
@@ -45,15 +80,26 @@ export default function CollectionsPanel({
 
   async function fetchCollections() {
     setLoading(true);
-    
-    // Fetch collections with image count
-    const { data: collectionsData, error } = await supabase
-      .from('collections')
-      .select(`
+
+    // Fetch collections with image count, ordered by manual position (nulls
+    // last) then most-recently-updated. Falls back if the `position` column
+    // hasn't been added yet.
+    const selectCols = `
         *,
         collection_images(count)
-      `)
+      `;
+    let { data: collectionsData, error } = await supabase
+      .from('collections')
+      .select(selectCols)
+      .order('position', { ascending: true, nullsFirst: false })
       .order('updated_at', { ascending: false });
+
+    if (error && /position|column/i.test(error.message)) {
+      ({ data: collectionsData, error } = await supabase
+        .from('collections')
+        .select(selectCols)
+        .order('updated_at', { ascending: false }));
+    }
 
     if (error) {
       console.error('Error fetching collections:', error);
@@ -229,11 +275,47 @@ export default function CollectionsPanel({
             </div>
           ) : (
             <div className="space-y-3">
-              {collections.map((collection) => (
+              {collections.map((collection, index) => (
                 <div
                   key={collection.id}
-                  className="flex items-center gap-3 p-3 bg-neutral-800 rounded-lg group"
+                  draggable={!isAddMode}
+                  onDragStart={() => !isAddMode && setDragIndex(index)}
+                  onDragOver={(e) => {
+                    if (isAddMode || dragIndex === null) return;
+                    e.preventDefault();
+                    setOverIndex(index);
+                  }}
+                  onDrop={(e) => {
+                    if (isAddMode) return;
+                    e.preventDefault();
+                    handleDrop(index);
+                  }}
+                  onDragEnd={() => {
+                    setDragIndex(null);
+                    setOverIndex(null);
+                  }}
+                  className={`flex items-center gap-3 p-3 bg-neutral-800 rounded-lg group transition-all ${
+                    dragIndex === index ? 'opacity-40' : ''
+                  } ${
+                    overIndex === index && dragIndex !== index
+                      ? 'ring-2 ring-blue-500'
+                      : ''
+                  }`}
                 >
+                  {/* Drag handle (manage mode only) */}
+                  {!isAddMode && (
+                    <span className="flex-shrink-0 text-neutral-500 cursor-grab active:cursor-grabbing touch-none" aria-hidden="true">
+                      <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 24 24">
+                        <circle cx="9" cy="6" r="1.5" />
+                        <circle cx="15" cy="6" r="1.5" />
+                        <circle cx="9" cy="12" r="1.5" />
+                        <circle cx="15" cy="12" r="1.5" />
+                        <circle cx="9" cy="18" r="1.5" />
+                        <circle cx="15" cy="18" r="1.5" />
+                      </svg>
+                    </span>
+                  )}
+
                   {/* Cover image */}
                   <div className="w-16 h-16 rounded bg-neutral-700 overflow-hidden flex-shrink-0">
                     {collection.cover_image_url ? (

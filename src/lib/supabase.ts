@@ -58,6 +58,7 @@ export type Collection = {
   cover_image_id: string | null;
   cover_image_url?: string; // Populated from join
   image_count?: number;     // Populated from count
+  position: number | null;  // Manual sort order (added via migration); nulls sort last
   created_at: string;
   updated_at: string;
 };
