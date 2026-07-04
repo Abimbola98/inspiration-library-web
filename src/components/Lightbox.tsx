@@ -10,7 +10,7 @@
  * - Five tag categories: Subjects, Techniques, Mediums, Sources, Genres
  */
 
-import { useEffect, useCallback, useState } from 'react';
+import { useEffect, useCallback, useRef, useState } from 'react';
 import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
 import { useToast } from './Toast';
@@ -48,6 +48,7 @@ export default function Lightbox({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   // Whether the current image has finished loading (for the nav loading state)
   const [imgLoaded, setImgLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
 
   // Form state
   const [filename, setFilename] = useState(image.filename || '');
@@ -74,7 +75,8 @@ export default function Lightbox({
     setArtist(image.artist || '');
     setNotes(image.notes || '');
     setIsEditing(false);
-    setImgLoaded(false);
+    // Reveal immediately if the image is already cached, else wait for onLoad
+    setImgLoaded(Boolean(imgRef.current?.complete));
   }, [image.id, image.filename, image.artist, image.notes]);
 
   // Fetch existing tags on mount
@@ -395,12 +397,14 @@ export default function Lightbox({
 
           <NextImage
             key={image.id}
+            ref={imgRef}
             src={image.r2_url}
             alt={artist || 'Image'}
             fill
             sizes="(max-width: 768px) 100vw, 66vw"
             priority
             onLoad={() => setImgLoaded(true)}
+            onError={() => setImgLoaded(true)}
             className={`object-contain transition-opacity duration-300 ${
               imgLoaded ? 'opacity-100' : 'opacity-0'
             }`}

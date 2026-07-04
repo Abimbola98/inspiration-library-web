@@ -108,6 +108,14 @@ function GridCard({
   onToggleFavorite,
 }: GridCardProps) {
   const [loaded, setLoaded] = useState(false);
+  const imgRef = useRef<HTMLImageElement | null>(null);
+
+  // Safety net: if the image was already loaded from cache before onLoad
+  // attached (or fails to fire), reveal it anyway so it never sticks as a
+  // skeleton.
+  useEffect(() => {
+    if (imgRef.current?.complete) setLoaded(true);
+  }, []);
 
   // Hover overlay shows meaningful info (artist / tags), not the raw filename
   const overlayTags = [
@@ -146,6 +154,7 @@ function GridCard({
       {!loaded && <div className="absolute inset-0 bg-neutral-800/70 animate-pulse" />}
 
       <NextImage
+        ref={imgRef}
         src={image.r2_url}
         alt={image.artist || 'Image'}
         width={image.width || 400}
@@ -153,6 +162,7 @@ function GridCard({
         sizes={sizes}
         priority={priority}
         onLoad={() => setLoaded(true)}
+        onError={() => setLoaded(true)}
         className={`w-full h-auto transition-all duration-300 ${imgState}`}
       />
 
