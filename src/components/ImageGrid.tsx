@@ -5,7 +5,7 @@
  * 
  * Main grid display with:
  * - Filtering by text and five tag categories
- * - Stable shuffle on load (persists through filter changes)
+ * - Sort: stable shuffle (fresh each visit) or by date added; persists through filter changes
  * - Batch selection mode
  */
 
@@ -23,7 +23,7 @@ import { thumbUrlFor } from '@/lib/thumbnails';
 import { useToast } from './Toast';
 import Lightbox from './Lightbox';
 import BatchTagPanel from './BatchTagPanel';
-import FilterBar, { FilterState } from './FilterBar';
+import FilterBar, { FilterState, SortMode } from './FilterBar';
 
 // Thumbnail density presets — column counts per breakpoint, plus a matching
 // `sizes` hint so the browser fetches an appropriately sized optimized image.
@@ -334,6 +334,20 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
   // Shuffle seed - initialized on mount for shuffle on refresh
   const [shuffleSeed, setShuffleSeed] = useState<number>(() => Date.now());
 
+  // Sort order (persisted): a fresh shuffle, or by date added
+  const [sortMode, setSortMode] = useState<SortMode>('random');
+  useEffect(() => {
+    const saved = localStorage.getItem('gridSort');
+    if (saved === 'random' || saved === 'newest' || saved === 'oldest') setSortMode(saved);
+  }, []);
+  function changeSort(mode: SortMode) {
+    // Picking Shuffle always deals a new order, even when it's already selected
+    if (mode === 'random') setShuffleSeed(Date.now());
+    setSortMode(mode);
+    localStorage.setItem('gridSort', mode);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
   useEffect(() => {
     fetchImages();
   }, [refreshKey]);
@@ -481,8 +495,13 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     setLoading(false);
   }
 
-  // Shuffle images once based on seed - this is the stable base order
-  const shuffledImages = useMemo(() => {
+  // Base order for the grid — by date added, or a stable seeded shuffle.
+  // Filters are applied on top, so the order survives filter changes.
+  const orderedImages = useMemo(() => {
+    // `images` is fetched newest-first (order by created_at desc)
+    if (sortMode === 'newest') return images;
+    if (sortMode === 'oldest') return [...images].reverse();
+
     const shuffled = [...images];
     let seed = shuffleSeed;
     
@@ -497,7 +516,7 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     }
 
     return shuffled;
-  }, [images, shuffleSeed]);
+  }, [images, shuffleSeed, sortMode]);
 
   // Lower-cased text each image can be found by: artist, filename, notes,
   // every tag and the names of the collections it's in
@@ -528,7 +547,7 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
 
   // Filter from the shuffled images - maintains stable order
   const filteredImages = useMemo(() => {
-    let result = shuffledImages;
+    let result = orderedImages;
 
     // Collection filter
     if (filters.collectionId) {
@@ -579,12 +598,12 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     }
 
     return result;
-  }, [shuffledImages, filters, collectionImageIds, searchIndex]);
+  }, [orderedImages, filters, collectionImageIds, searchIndex]);
 
   // Start from the first page whenever the visible set changes
   useEffect(() => {
     setVisibleCount(PAGE_SIZE);
-  }, [filters, shuffleSeed]);
+  }, [filters, shuffleSeed, sortMode]);
 
   // Grow the rendered grid when the sentinel below it scrolls into view
   useEffect(() => {
@@ -608,10 +627,6 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     () => filteredImages.slice(0, visibleCount),
     [filteredImages, visibleCount]
   );
-
-  function handleShuffle() {
-    setShuffleSeed(Date.now());
-  }
 
   function toggleSelection(imageId: string) {
     setSelectedIds((prev) => {
@@ -857,7 +872,8 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
       <FilterBar
         filters={filters}
         onChange={setFilters}
-        onShuffle={handleShuffle}
+        sortMode={sortMode}
+        onSortChange={changeSort}
         imageCount={images.length}
         filteredCount={filteredImages.length}
       />

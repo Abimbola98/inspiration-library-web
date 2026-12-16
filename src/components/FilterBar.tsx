@@ -7,7 +7,7 @@
  * - Text search for artist/filename
  * - Five tag category filters: Subjects, Techniques, Mediums, Sources, Genres
  * - AND/OR toggle
- * - Shuffle button
+ * - Sort menu: shuffle, newest first, oldest first (by date added)
  * - Ability to create and delete tags from filter dropdowns
  */
 
@@ -26,13 +26,113 @@ export type FilterState = {
   collectionId: string | null;
 };
 
+// Grid order: a random shuffle, or by date added
+export type SortMode = 'random' | 'newest' | 'oldest';
+
 type FilterBarProps = {
   filters: FilterState;
   onChange: (filters: FilterState) => void;
-  onShuffle: () => void;
+  sortMode: SortMode;
+  onSortChange: (mode: SortMode) => void;
   imageCount: number;
   filteredCount: number;
 };
+
+const SORT_OPTIONS: Array<{ value: SortMode; label: string; short: string; icon: string }> = [
+  {
+    value: 'random',
+    label: 'Shuffle',
+    short: 'Shuffle',
+    icon: 'M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15',
+  },
+  { value: 'newest', label: 'Newest first', short: 'Newest', icon: 'M3 4h13M3 8h9m-9 4h9m5-4v12m0 0l-4-4m4 4l4-4' },
+  { value: 'oldest', label: 'Oldest first', short: 'Oldest', icon: 'M3 4h13M3 8h9m-9 4h6m4 0l4-4m0 0l4 4m-4-4v12' },
+];
+
+function SortIcon({ path }: { path: string }) {
+  return (
+    <svg className="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d={path} />
+    </svg>
+  );
+}
+
+// One button (where Shuffle used to be) opening Shuffle / Newest / Oldest.
+// Picking Shuffle again deals a new random order.
+function SortMenu({ value, onChange }: { value: SortMode; onChange: (mode: SortMode) => void }) {
+  const [isOpen, setIsOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    function handleClickOutside(e: MouseEvent) {
+      if (ref.current && !ref.current.contains(e.target as Node)) setIsOpen(false);
+    }
+    function handleEscape(e: KeyboardEvent) {
+      if (e.key === 'Escape') setIsOpen(false);
+    }
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, []);
+
+  const current = SORT_OPTIONS.find((o) => o.value === value) ?? SORT_OPTIONS[0];
+
+  return (
+    <div ref={ref} className="relative">
+      <button
+        onClick={() => setIsOpen((open) => !open)}
+        aria-haspopup="menu"
+        aria-expanded={isOpen}
+        aria-label={`Sort order: ${current.label}`}
+        className="px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-neutral-300 text-sm hover:border-neutral-600 hover:text-white transition-colors flex items-center gap-2"
+      >
+        <SortIcon path={current.icon} />
+        <span className="hidden md:inline">{current.short}</span>
+        <svg className="hidden md:block w-3 h-3 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+        </svg>
+      </button>
+
+      {isOpen && (
+        <div
+          role="menu"
+          className="absolute right-0 top-full mt-1 w-48 py-1 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden"
+        >
+          {SORT_OPTIONS.map((option) => {
+            const selected = option.value === value;
+            return (
+              <button
+                key={option.value}
+                role="menuitemradio"
+                aria-checked={selected}
+                onClick={() => {
+                  onChange(option.value);
+                  setIsOpen(false);
+                }}
+                className={`w-full px-3 py-2 text-left text-sm flex items-center gap-2 hover:bg-neutral-700 ${
+                  selected ? 'text-white' : 'text-neutral-300'
+                }`}
+              >
+                <SortIcon path={option.icon} />
+                <span className="flex-1">
+                  {option.value === 'random' && selected ? 'Shuffle again' : option.label}
+                </span>
+                {selected && (
+                  <svg className="w-4 h-4 text-blue-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
+                  </svg>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 type TagDropdownProps = {
   label: string;
@@ -459,7 +559,8 @@ const TAG_CATEGORIES: Array<'subjects' | 'techniques' | 'mediums' | 'sources' | 
 export default function FilterBar({
   filters,
   onChange,
-  onShuffle,
+  sortMode,
+  onSortChange,
   imageCount,
   filteredCount,
 }: FilterBarProps) {
@@ -681,21 +782,8 @@ export default function FilterBar({
         {/* Spacer — desktop only (mobile has no inline spacer to keep the row tight) */}
         <div className="hidden md:block flex-1" />
 
-        {/* Shuffle button */}
-        <button
-          onClick={onShuffle}
-          className="px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-neutral-300 text-sm hover:border-neutral-600 hover:text-white transition-colors flex items-center gap-2"
-        >
-          <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={2}
-              d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
-            />
-          </svg>
-          <span className="hidden md:inline">Shuffle</span>
-        </button>
+        {/* Sort: shuffle / newest / oldest */}
+        <SortMenu value={sortMode} onChange={onSortChange} />
 
         {/* Clear filters */}
         {hasActiveFilters && (
