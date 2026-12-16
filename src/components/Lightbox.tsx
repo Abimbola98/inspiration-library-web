@@ -13,6 +13,7 @@
 import { useEffect, useCallback, useRef, useState } from 'react';
 import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
+import { thumbUrlFor } from '@/lib/thumbnails';
 import { useToast } from './Toast';
 import TagInput from './TagInput';
 import CollectionsPanel from './CollectionsPanel';
@@ -351,6 +352,9 @@ export default function Lightbox({
   // Portrait images get more vertical room on mobile (where the layout stacks)
   const isPortrait = Boolean(image.width && image.height && image.height > image.width);
 
+  // Small grid thumbnail, shown as a placeholder while the original loads
+  const thumbUrl = thumbUrlFor(image.r2_url);
+
   return (
     <div
       className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-2 md:p-4"
@@ -388,12 +392,29 @@ export default function Lightbox({
             </div>
           ) : null}
 
-          {/* Loading spinner while the image decodes (shown on open and on nav) */}
-          {!imgLoaded && (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <div className="w-8 h-8 border-2 border-white/30 border-t-white/90 rounded-full animate-spin" />
-            </div>
+          {/* While the full-size original loads, show its thumbnail (usually
+              already cached from the grid) so the image appears instantly */}
+          {!imgLoaded && thumbUrl && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              key={`thumb-${image.id}`}
+              src={thumbUrl}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-contain pointer-events-none"
+            />
           )}
+
+          {/* Loading spinner while the original decodes — centred when there's
+              no thumbnail, small in the corner when the thumbnail is showing */}
+          {!imgLoaded &&
+            (thumbUrl ? (
+              <div className="absolute bottom-4 right-4 z-10 w-5 h-5 border-2 border-white/30 border-t-white/90 rounded-full animate-spin" />
+            ) : (
+              <div className="absolute inset-0 flex items-center justify-center">
+                <div className="w-8 h-8 border-2 border-white/30 border-t-white/90 rounded-full animate-spin" />
+              </div>
+            ))}
 
           <NextImage
             key={image.id}

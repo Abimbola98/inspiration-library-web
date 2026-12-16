@@ -13,7 +13,13 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import Masonry from 'react-masonry-css';
 import NextImage from 'next/image';
 import { supabase, Image } from '@/lib/supabase';
-import { fetchFavoriteImageIds, setFavorite, getCachedFavoritesCollectionId } from '@/lib/favorites';
+import {
+  fetchFavoriteImageIds,
+  setFavorite,
+  setFavorites,
+  getCachedFavoritesCollectionId,
+} from '@/lib/favorites';
+import { thumbUrlFor } from '@/lib/thumbnails';
 import { useToast } from './Toast';
 import Lightbox from './Lightbox';
 import BatchTagPanel from './BatchTagPanel';
@@ -110,12 +116,27 @@ function GridCard({
   const [loaded, setLoaded] = useState(false);
   const imgRef = useRef<HTMLImageElement | null>(null);
 
-  // Safety net: if the image was already loaded from cache before onLoad
-  // attached (or fails to fire), reveal it anyway so it never sticks as a
-  // skeleton.
+  // Show the small thumbnail; fall back to the original if it doesn't exist
+  // yet (e.g. not backfilled) or fails to load.
+  const [src, setSrc] = useState(() => thumbUrlFor(image.r2_url) ?? image.r2_url);
+
+  function handleError() {
+    if (src !== image.r2_url) {
+      setSrc(image.r2_url); // keep the skeleton while the original loads
+    } else {
+      setLoaded(true); // original failed too — reveal rather than stick
+    }
+  }
+
+  // Safety net: if the image settled (from cache) before onLoad/onError
+  // attached, act on it anyway so a card never sticks as a skeleton.
   useEffect(() => {
-    if (imgRef.current?.complete) setLoaded(true);
-  }, []);
+    const img = imgRef.current;
+    if (!img?.complete) return;
+    if (img.naturalWidth > 0) setLoaded(true);
+    else handleError();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [src]);
 
   // Hover overlay shows meaningful info (artist / tags), not the raw filename
   const overlayTags = [
@@ -155,14 +176,14 @@ function GridCard({
 
       <NextImage
         ref={imgRef}
-        src={image.r2_url}
+        src={src}
         alt={image.artist || 'Image'}
         width={image.width || 400}
         height={image.height || 400}
         sizes={sizes}
         priority={priority}
         onLoad={() => setLoaded(true)}
-        onError={() => setLoaded(true)}
+        onError={handleError}
         className={`w-full h-auto transition-all duration-300 ${imgState}`}
       />
 
@@ -260,9 +281,37 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
 
   // Images in the Favourites collection
   const [favoriteIds, setFavoriteIds] = useState<Set<string>>(new Set());
+
+  // Names of the collections each image is in (so search can match them)
+  const [collectionNames, setCollectionNames] = useState<Map<string, string[]>>(new Map());
+
+  async function refreshCollectionNames() {
+    const map = new Map<string, string[]>();
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabase
+        .from('collection_images')
+        .select('image_id, collections(name)')
+        .range(offset, offset + 999);
+      if (error || !data) break;
+      data.forEach((row: any) => {
+        const name = row.collections?.name;
+        if (!name) return;
+        const names = map.get(row.image_id) ?? [];
+        names.push(name);
+        map.set(row.image_id, names);
+      });
+      if (data.length < 1000) break;
+    }
+    setCollectionNames(map);
+  }
   // Id whose star should play the pop animation (the one just favourited)
   const [poppingId, setPoppingId] = useState<string | null>(null);
   
+  // Bulk actions on the selection
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [showBulkDelete, setShowBulkDelete] = useState(false);
+  const [bulkDeleteText, setBulkDeleteText] = useState('');
+
   // Batch selection state
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -335,8 +384,9 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
   async function fetchImages() {
     setLoading(true);
 
-    // Refresh favourites alongside the images
+    // Refresh favourites and collection names alongside the images
     fetchFavoriteImageIds().then(setFavoriteIds);
+    refreshCollectionNames();
 
     // Fetch all images
     const { data: imageData, error } = await supabase
@@ -449,6 +499,33 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     return shuffled;
   }, [images, shuffleSeed]);
 
+  // Lower-cased text each image can be found by: artist, filename, notes,
+  // every tag and the names of the collections it's in
+  const searchIndex = useMemo(() => {
+    const index = new Map<string, string>();
+    for (const img of images) {
+      index.set(
+        img.id,
+        [
+          img.artist,
+          img.filename,
+          img.notes,
+          ...img.subjects,
+          ...img.techniques,
+          ...img.mediums,
+          ...img.sources,
+          ...img.genres,
+          ...(collectionNames.get(img.id) ?? []),
+          favoriteIds.has(img.id) ? 'favourites favorites' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+      );
+    }
+    return index;
+  }, [images, collectionNames, favoriteIds]);
+
   // Filter from the shuffled images - maintains stable order
   const filteredImages = useMemo(() => {
     let result = shuffledImages;
@@ -460,14 +537,14 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
       result = result.filter((img) => collectionImageIds.has(img.id));
     }
 
-    // Text search (artist or filename)
-    if (filters.searchText) {
-      const search = filters.searchText.toLowerCase();
-      result = result.filter(
-        (img) =>
-          img.artist?.toLowerCase().includes(search) ||
-          img.filename.toLowerCase().includes(search)
-      );
+    // Text search: every word must appear somewhere in the image's artist,
+    // filename, notes, tags or collection names
+    const words = filters.searchText.toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length > 0) {
+      result = result.filter((img) => {
+        const haystack = searchIndex.get(img.id) ?? '';
+        return words.every((word) => haystack.includes(word));
+      });
     }
 
     // Tag filters
@@ -502,7 +579,7 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     }
 
     return result;
-  }, [shuffledImages, filters, collectionImageIds]);
+  }, [shuffledImages, filters, collectionImageIds, searchIndex]);
 
   // Start from the first page whenever the visible set changes
   useEffect(() => {
@@ -615,6 +692,115 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
 
   function selectAll() {
     setSelectedIds(new Set(filteredImages.map((img) => img.id)));
+  }
+
+  const allSelectedFavorited =
+    selectedIds.size > 0 && Array.from(selectedIds).every((id) => favoriteIds.has(id));
+
+  async function bulkSetFavorite(favorite: boolean) {
+    const ids = Array.from(selectedIds);
+    setBulkBusy(true);
+    try {
+      await setFavorites(ids, favorite);
+      const update = (prev: Set<string>) => {
+        const next = new Set(prev);
+        ids.forEach((id) => (favorite ? next.add(id) : next.delete(id)));
+        return next;
+      };
+      setFavoriteIds(update);
+      // Keep the Favourites view in sync if it's the active collection filter
+      if (filters.collectionId && filters.collectionId === getCachedFavoritesCollectionId()) {
+        setCollectionImageIds((prev) => (prev ? update(prev) : prev));
+      }
+      const n = ids.length.toLocaleString();
+      const plural = ids.length === 1 ? '' : 's';
+      showToast(
+        favorite ? `Added ${n} image${plural} to Favourites` : `Removed ${n} image${plural} from Favourites`,
+        'success'
+      );
+    } catch (error) {
+      console.error('Bulk favourite failed:', error);
+      showToast('Failed to update favourites', 'error');
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  function closeBulkDelete() {
+    setShowBulkDelete(false);
+    setBulkDeleteText('');
+  }
+
+  async function bulkDelete() {
+    const ids = Array.from(selectedIds);
+    const urlById = new Map(images.map((img) => [img.id, img.r2_url]));
+    const deleted: string[] = [];
+    setBulkBusy(true);
+
+    // Database first — tag/collection links, then the image rows — in chunks so
+    // the `in (...)` filter stays well under URL length limits
+    try {
+      for (let i = 0; i < ids.length; i += 100) {
+        const chunk = ids.slice(i, i + 100);
+        await Promise.all(
+          [
+            'image_subjects',
+            'image_techniques',
+            'image_mediums',
+            'image_sources',
+            'image_genres',
+            'collection_images',
+          ].map((table) => supabase.from(table).delete().in('image_id', chunk))
+        );
+        const { error } = await supabase.from('images').delete().in('id', chunk);
+        if (error) throw error;
+        deleted.push(...chunk);
+      }
+    } catch (error) {
+      console.error('Bulk delete failed:', error);
+      showToast(
+        deleted.length > 0
+          ? `Deleted ${deleted.length} of ${ids.length} images — the rest failed`
+          : 'Failed to delete images',
+        'error'
+      );
+    }
+
+    if (deleted.length > 0) {
+      // Then the files in R2 (best-effort: the rows are already gone)
+      const urls = deleted.map((id) => urlById.get(id)).filter(Boolean) as string[];
+      for (let i = 0; i < urls.length; i += 200) {
+        try {
+          const response = await fetch('/api/delete-image', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ r2Urls: urls.slice(i, i + 200) }),
+          });
+          if (!response.ok) console.warn('R2 file deletion failed:', await response.text());
+        } catch (r2Error) {
+          console.warn('R2 file deletion failed:', r2Error);
+        }
+      }
+
+      const gone = new Set(deleted);
+      setImages((prev) => prev.filter((img) => !gone.has(img.id)));
+      setFavoriteIds((prev) => {
+        const next = new Set(prev);
+        gone.forEach((id) => next.delete(id));
+        return next;
+      });
+      refreshCollectionNames();
+      if (deleted.length === ids.length) {
+        showToast(
+          `Deleted ${deleted.length.toLocaleString()} image${deleted.length === 1 ? '' : 's'}`,
+          'success'
+        );
+      }
+    }
+
+    setBulkBusy(false);
+    closeBulkDelete();
+    exitSelectMode();
   }
 
   function handleImageUpdate(updatedImage: Image) {
@@ -788,7 +974,10 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
         return (
           <Lightbox
             image={selectedImage}
-            onClose={() => setSelectedImage(null)}
+            onClose={() => {
+              setSelectedImage(null);
+              refreshCollectionNames(); // collections may have changed in the lightbox
+            }}
             onUpdate={handleImageUpdate}
             onDelete={handleImageDelete}
             isFavorite={favoriteIds.has(selectedImage.id)}
@@ -815,8 +1004,74 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
           selectedImageIds={Array.from(selectedIds)}
           onComplete={handleBatchComplete}
           onCancel={exitSelectMode}
+          allFavorited={allSelectedFavorited}
+          onToggleFavorite={() => bulkSetFavorite(!allSelectedFavorited)}
+          onDelete={() => setShowBulkDelete(true)}
+          onCollectionsChanged={refreshCollectionNames}
+          busy={bulkBusy}
         />
       )}
+
+      {/* Bulk delete confirmation — typing "delete" is required for large
+          selections, since this permanently removes rows and files */}
+      {showBulkDelete && (() => {
+        const count = selectedIds.size;
+        const needsTyping = count > 25;
+        const canConfirm =
+          !bulkBusy && count > 0 && (!needsTyping || bulkDeleteText.trim().toLowerCase() === 'delete');
+        return (
+          <div
+            className="fixed inset-0 z-[60] bg-black/80 flex items-center justify-center p-4"
+            onClick={() => !bulkBusy && closeBulkDelete()}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-neutral-800 rounded-xl p-6 max-w-sm w-full shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <h3 className="text-lg font-semibold text-white mb-2">
+                Delete {count.toLocaleString()} image{count === 1 ? '' : 's'}?
+              </h3>
+              <p className="text-neutral-400 text-sm mb-4">
+                This permanently removes {count === 1 ? 'it' : 'them'} from your library, from any
+                collections, and from storage. This can&apos;t be undone.
+              </p>
+              {needsTyping && (
+                <div className="mb-4">
+                  <label className="text-neutral-400 text-sm block mb-1" htmlFor="bulk-delete-confirm">
+                    Type <span className="text-white font-medium">delete</span> to confirm
+                  </label>
+                  <input
+                    id="bulk-delete-confirm"
+                    autoFocus
+                    value={bulkDeleteText}
+                    onChange={(e) => setBulkDeleteText(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && canConfirm && bulkDelete()}
+                    className="w-full px-3 py-2 bg-neutral-900 border border-neutral-700 rounded-lg text-white text-sm focus:outline-none focus:border-neutral-500"
+                  />
+                </div>
+              )}
+              <div className="flex gap-3">
+                <button
+                  onClick={closeBulkDelete}
+                  disabled={bulkBusy}
+                  className="flex-1 py-2 px-4 bg-neutral-700 text-white rounded-lg font-medium hover:bg-neutral-600 transition-colors disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={bulkDelete}
+                  disabled={!canConfirm}
+                  className="flex-1 py-2 px-4 bg-red-600 text-white rounded-lg font-medium hover:bg-red-700 transition-colors disabled:opacity-50"
+                >
+                  {bulkBusy ? 'Deleting…' : `Delete ${count.toLocaleString()}`}
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </>
   );
 }

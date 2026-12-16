@@ -11,6 +11,7 @@
 
 import { useState, useEffect } from 'react';
 import { supabase, Collection } from '@/lib/supabase';
+import { thumbUrlFor } from '@/lib/thumbnails';
 import { useToast } from './Toast';
 
 type CollectionsPanelProps = {
@@ -320,9 +321,14 @@ export default function CollectionsPanel({
                   <div className="w-16 h-16 rounded bg-neutral-700 overflow-hidden flex-shrink-0">
                     {collection.cover_image_url ? (
                       <img
-                        src={collection.cover_image_url}
+                        src={thumbUrlFor(collection.cover_image_url) ?? collection.cover_image_url}
                         alt=""
                         className="w-full h-full object-cover"
+                        onError={(e) => {
+                          // No thumbnail yet — fall back to the original
+                          const original = collection.cover_image_url!;
+                          if (e.currentTarget.src !== original) e.currentTarget.src = original;
+                        }}
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center">
