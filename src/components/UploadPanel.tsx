@@ -5,13 +5,16 @@
  *
  * Modal for adding images to the library:
  * 1. Pick files (drag & drop or browse)
- * 2. Get presigned upload URLs from /api/upload
- * 3. Upload each file directly to R2
- * 4. Insert a row in the images table for each successful upload
+ * 2. Decode each image in the browser for its dimensions and a small
+ *    WebP thumbnail (see src/lib/thumbnails.ts)
+ * 3. Get presigned upload URLs from /api/upload
+ * 4. Upload each file (and its thumbnail) directly to R2
+ * 5. Insert a row in the images table for each successful upload
  */
 
 import { useState, useRef, useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { THUMB_WIDTH, THUMB_QUALITY } from '@/lib/thumbnails';
 
 type UploadPanelProps = {
   isOpen: boolean;
@@ -30,6 +33,48 @@ type UploadItem = {
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 const PRESIGN_BATCH_SIZE = 50;
 const UPLOAD_CONCURRENCY = 4;
+const PREPARE_CONCURRENCY = 3;
+
+type PreparedImage = { thumb: Blob | null; width: number; height: number };
+
+// Decode the image once (honouring EXIF orientation) to get its displayed
+// dimensions and a small thumbnail for the grid. Best-effort: returns null if
+// the browser can't decode it, and thumb is null for GIFs (kept animated).
+async function prepareImage(file: File): Promise<PreparedImage | null> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  } catch {
+    return null;
+  }
+
+  const { width, height } = bitmap;
+  let thumb: Blob | null = null;
+
+  if (file.type !== 'image/gif') {
+    try {
+      const scale = Math.min(1, THUMB_WIDTH / width);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(width * scale));
+      canvas.height = Math.max(1, Math.round(height * scale));
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        const toBlob = (type: string, quality: number) =>
+          new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, type, quality));
+        thumb = await toBlob('image/webp', THUMB_QUALITY);
+        // Browsers that can't encode WebP return PNG instead — use JPEG then
+        if (!thumb || thumb.type !== 'image/webp') thumb = await toBlob('image/jpeg', 0.8);
+      }
+    } catch {
+      thumb = null;
+    }
+  }
+
+  bitmap.close();
+  return { thumb, width, height };
+}
 
 // Read an image file's natural pixel dimensions in the browser (best-effort)
 function readImageDimensions(file: File): Promise<{ width: number; height: number } | null> {
@@ -94,8 +139,23 @@ export default function UploadPanel({ isOpen, onClose, onComplete }: UploadPanel
     let uploadedCount = 0;
 
     try {
+      // Decode each image once for its thumbnail and dimensions
+      const prepared = new Map<File, PreparedImage | null>();
+      let prepIndex = 0;
+      await Promise.all(
+        Array.from({ length: Math.min(PREPARE_CONCURRENCY, pending.length) }, async () => {
+          while (prepIndex < pending.length) {
+            const item = pending[prepIndex++];
+            prepared.set(item.file, await prepareImage(item.file));
+          }
+        })
+      );
+
       // Get presigned URLs in batches
-      const targets = new Map<File, { uploadUrl: string; publicUrl: string }>();
+      const targets = new Map<
+        File,
+        { uploadUrl: string; publicUrl: string; thumbUploadUrl?: string }
+      >();
 
       for (let i = 0; i < pending.length; i += PRESIGN_BATCH_SIZE) {
         const batch = pending.slice(i, i + PRESIGN_BATCH_SIZE);
@@ -106,6 +166,7 @@ export default function UploadPanel({ isOpen, onClose, onComplete }: UploadPanel
             files: batch.map((item) => ({
               filename: item.file.name,
               contentType: item.file.type,
+              thumbContentType: prepared.get(item.file)?.thumb?.type,
             })),
           }),
         });
@@ -154,7 +215,23 @@ export default function UploadPanel({ isOpen, onClose, onComplete }: UploadPanel
               throw new Error(`Storage upload failed (${putResponse.status})`);
             }
 
-            const dims = await readImageDimensions(item.file);
+            // Thumbnail (best-effort: the grid falls back to the original)
+            const info = prepared.get(item.file);
+            if (target.thumbUploadUrl && info?.thumb) {
+              try {
+                await fetch(target.thumbUploadUrl, {
+                  method: 'PUT',
+                  headers: { 'Content-Type': info.thumb.type },
+                  body: info.thumb,
+                });
+              } catch {
+                // ignore — thumbnail can be backfilled later
+              }
+            }
+
+            const dims = info
+              ? { width: info.width, height: info.height }
+              : await readImageDimensions(item.file);
             let { error: dbError } = await supabase.from('images').insert({
               filename: item.file.name,
               r2_url: target.publicUrl,

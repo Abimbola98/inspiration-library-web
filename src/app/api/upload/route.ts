@@ -6,6 +6,10 @@
  * request body size limit). Mirrors the object key scheme used by
  * bulk_import.py: images/{timestamp}_{safe_filename}
  *
+ * If the browser also generated a thumbnail (thumbContentType), a second
+ * presigned URL is issued for it at the matching thumbs/ key
+ * (see src/lib/thumbnails.ts).
+ *
  * Requires server-side env vars (no NEXT_PUBLIC_ prefix):
  * R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY,
  * R2_BUCKET_NAME, R2_PUBLIC_URL
@@ -15,6 +19,7 @@ import { NextResponse } from 'next/server';
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { getR2Client, getMissingR2Config } from '@/lib/r2-server';
+import { thumbKeyFor } from '@/lib/thumbnails';
 
 const ALLOWED_CONTENT_TYPES = new Set([
   'image/jpeg',
@@ -23,11 +28,15 @@ const ALLOWED_CONTENT_TYPES = new Set([
   'image/webp',
 ]);
 
+const ALLOWED_THUMB_CONTENT_TYPES = new Set(['image/webp', 'image/jpeg']);
+
 const MAX_FILES_PER_REQUEST = 50;
 
 type FileRequest = {
   filename: string;
   contentType: string;
+  // Content type of a browser-generated thumbnail, if one will be uploaded
+  thumbContentType?: string;
 };
 
 export async function POST(request: Request) {
@@ -95,10 +104,26 @@ export async function POST(request: Request) {
         { expiresIn: 3600 }
       );
 
+      // Optional thumbnail upload URL
+      const thumbKey = thumbKeyFor(objectKey);
+      const thumbUploadUrl =
+        thumbKey && file.thumbContentType && ALLOWED_THUMB_CONTENT_TYPES.has(file.thumbContentType)
+          ? await getSignedUrl(
+              r2,
+              new PutObjectCommand({
+                Bucket: process.env.R2_BUCKET_NAME!,
+                Key: thumbKey,
+                ContentType: file.thumbContentType,
+              }),
+              { expiresIn: 3600 }
+            )
+          : undefined;
+
       return {
         filename: file.filename,
         uploadUrl,
         publicUrl: `${publicBase}/${objectKey}`,
+        thumbUploadUrl,
       };
     })
   );

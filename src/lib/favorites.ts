@@ -93,3 +93,25 @@ export async function setFavorite(imageId: string, favorite: boolean): Promise<v
     if (error) throw error;
   }
 }
+
+/** Add or remove many images from the Favourites collection at once. */
+export async function setFavorites(imageIds: string[], favorite: boolean): Promise<void> {
+  if (imageIds.length === 0) return;
+  const collectionId = await getOrCreateFavoritesCollectionId();
+
+  // Chunked so the `in (...)` filter stays well under URL length limits
+  for (let i = 0; i < imageIds.length; i += 100) {
+    const chunk = imageIds.slice(i, i + 100);
+    const { error } = favorite
+      ? await supabase.from('collection_images').upsert(
+          chunk.map((imageId) => ({ collection_id: collectionId, image_id: imageId })),
+          { onConflict: 'collection_id,image_id', ignoreDuplicates: true }
+        )
+      : await supabase
+          .from('collection_images')
+          .delete()
+          .eq('collection_id', collectionId)
+          .in('image_id', chunk);
+    if (error) throw error;
+  }
+}

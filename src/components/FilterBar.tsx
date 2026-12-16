@@ -549,8 +549,8 @@ export default function FilterBar({
             type="text"
             value={filters.searchText}
             onChange={(e) => onChange({ ...filters, searchText: e.target.value })}
-            placeholder="Search..."
-            className="w-full md:w-56 px-3 py-2 pl-9 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+            placeholder="Search tags, notes, collections…"
+            className="w-full md:w-72 px-3 py-2 pl-9 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
           />
           <svg
             className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500"
