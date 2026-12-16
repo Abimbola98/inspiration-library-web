@@ -260,10 +260,7 @@ export default function BatchTagPanel({
         isOpen={showCollections}
         onClose={() => setShowCollections(false)}
         imageIdsToAdd={selectedImageIds}
-        onAddComplete={() => {
-          setShowCollections(false);
-          onCollectionsChanged?.();
-        }}
+        onMembershipChange={onCollectionsChanged}
       />
     </div>
   );
