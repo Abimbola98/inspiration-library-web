@@ -766,10 +766,7 @@ export default function Lightbox({
         isOpen={showCollections}
         onClose={() => setShowCollections(false)}
         imageIdsToAdd={[image.id]}
-        onAddComplete={() => {
-          setShowCollections(false);
-          fetchImageCollections();
-        }}
+        onMembershipChange={fetchImageCollections}
       />
 
       {/* Delete Confirmation Dialog */}

@@ -6,7 +6,9 @@
  * Slide-out panel for managing collections/moodboards.
  * - View all collections
  * - Create new collections
- * - Add images to collections
+ * - Add images to collections: in add mode each collection toggles between
+ *   Add and Added, and the panel stays open so an image can be added to
+ *   several collections in one go
  */
 
 import { useState, useEffect } from 'react';
@@ -17,9 +19,10 @@ import { useToast } from './Toast';
 type CollectionsPanelProps = {
   isOpen: boolean;
   onClose: () => void;
-  // If provided, we're adding these images to a collection
+  // If provided, we're adding these images to collections
   imageIdsToAdd?: string[];
-  onAddComplete?: () => void;
+  // Called after each add/remove so the parent can refresh what it shows
+  onMembershipChange?: () => void;
   // If provided, each collection gets a "View" action that filters the grid
   onViewCollection?: (collectionId: string) => void;
 };
@@ -28,7 +31,7 @@ export default function CollectionsPanel({
   isOpen,
   onClose,
   imageIdsToAdd,
-  onAddComplete,
+  onMembershipChange,
   onViewCollection,
 }: CollectionsPanelProps) {
   const { showToast } = useToast();
@@ -36,7 +39,9 @@ export default function CollectionsPanel({
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
-  const [addingTo, setAddingTo] = useState<string | null>(null);
+  // Add mode: how many of the images are already in each collection
+  const [memberCounts, setMemberCounts] = useState<Map<string, number>>(new Map());
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   // Drag-and-drop reordering
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -73,14 +78,41 @@ export default function CollectionsPanel({
     }
   }
 
+  const imageKey = imageIdsToAdd?.join(',') ?? '';
+
   useEffect(() => {
     if (isOpen) {
       fetchCollections();
+      fetchMembership();
     }
-  }, [isOpen]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, imageKey]);
+
+  // Count, per collection, how many of the images being added are already in it
+  async function fetchMembership() {
+    const ids = imageIdsToAdd ?? [];
+    const counts = new Map<string, number>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      for (let offset = 0; ; offset += 1000) {
+        const { data, error } = await supabase
+          .from('collection_images')
+          .select('collection_id')
+          .in('image_id', chunk)
+          .range(offset, offset + 999);
+        if (error || !data) break;
+        data.forEach((row) =>
+          counts.set(row.collection_id, (counts.get(row.collection_id) ?? 0) + 1)
+        );
+        if (data.length < 1000) break;
+      }
+    }
+    setMemberCounts(counts);
+  }
 
   async function fetchCollections() {
-    setLoading(true);
+    // Only show the loading state on first load; refreshes happen in place
+    if (collections.length === 0) setLoading(true);
 
     // Fetch collections with image count, ordered by manual position (nulls
     // last) then most-recently-updated. Falls back if the `position` column
@@ -155,48 +187,66 @@ export default function CollectionsPanel({
 
     if (error) {
       console.error('Error creating collection:', error);
-      alert('Failed to create collection');
+      showToast('Failed to create collection', 'error');
     } else {
       setNewName('');
-      // If we have images to add, add them to the new collection
+      // In add mode, put the images straight into the new collection
       if (imageIdsToAdd && imageIdsToAdd.length > 0 && data) {
-        await addImagesToCollection(data.id);
-      } else {
-        fetchCollections();
+        await setMembership(data.id, data.name, true, 0);
       }
-    }
-    
-    setCreating(false);
-  }
-
-  async function addImagesToCollection(collectionId: string) {
-    if (!imageIdsToAdd || imageIdsToAdd.length === 0) return;
-    
-    setAddingTo(collectionId);
-    
-    const inserts = imageIdsToAdd.map((imageId) => ({
-      collection_id: collectionId,
-      image_id: imageId,
-    }));
-
-    const { error } = await supabase
-      .from('collection_images')
-      .upsert(inserts, {
-        onConflict: 'collection_id,image_id',
-        ignoreDuplicates: true,
-      });
-
-    if (error) {
-      console.error('Error adding to collection:', error);
-      showToast('Failed to add to collection', 'error');
-    } else {
-      const count = imageIdsToAdd.length;
-      showToast(`Added ${count} image${count > 1 ? 's' : ''} to collection`, 'success');
-      onAddComplete?.();
       fetchCollections();
     }
 
-    setAddingTo(null);
+    setCreating(false);
+  }
+
+  // Add the images to a collection, or remove them from it
+  async function setMembership(
+    collectionId: string,
+    collectionName: string,
+    add: boolean,
+    previousCount: number
+  ) {
+    const ids = imageIdsToAdd ?? [];
+    if (ids.length === 0) return;
+    setBusyId(collectionId);
+
+    let failed = false;
+    for (let i = 0; i < ids.length && !failed; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      const { error } = add
+        ? await supabase.from('collection_images').upsert(
+            chunk.map((imageId) => ({ collection_id: collectionId, image_id: imageId })),
+            { onConflict: 'collection_id,image_id', ignoreDuplicates: true }
+          )
+        : await supabase
+            .from('collection_images')
+            .delete()
+            .eq('collection_id', collectionId)
+            .in('image_id', chunk);
+      if (error) {
+        console.error(`Error ${add ? 'adding to' : 'removing from'} collection:`, error);
+        failed = true;
+      }
+    }
+
+    if (failed) {
+      showToast(`Failed to ${add ? 'add to' : 'remove from'} ${collectionName}`, 'error');
+      fetchMembership();
+    } else {
+      setMemberCounts((prev) => new Map(prev).set(collectionId, add ? ids.length : 0));
+      const delta = add ? ids.length - previousCount : -previousCount;
+      setCollections((prev) =>
+        prev.map((c) =>
+          c.id === collectionId ? { ...c, image_count: Math.max(0, (c.image_count ?? 0) + delta) } : c
+        )
+      );
+      const what = ids.length === 1 ? '' : `${ids.length.toLocaleString()} images `;
+      showToast(add ? `Added ${what}to ${collectionName}` : `Removed ${what}from ${collectionName}`, 'success');
+      onMembershipChange?.();
+    }
+
+    setBusyId(null);
   }
 
   async function deleteCollection(collectionId: string) {
@@ -232,17 +282,38 @@ export default function CollectionsPanel({
       <div className="relative w-full max-w-md bg-neutral-900 h-full overflow-y-auto">
         {/* Header */}
         <div className="sticky top-0 bg-neutral-900 border-b border-neutral-800 p-4 flex items-center justify-between">
-          <h2 className="text-lg font-medium text-white">
-            {isAddMode ? `Add ${imageIdsToAdd.length} image${imageIdsToAdd.length > 1 ? 's' : ''} to...` : 'Collections'}
-          </h2>
-          <button
-            onClick={onClose}
-            className="p-2 hover:bg-neutral-800 rounded-lg transition-colors"
-          >
-            <svg className="w-5 h-5 text-neutral-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-            </svg>
-          </button>
+          <div>
+            <h2 className="text-lg font-medium text-white">
+              {isAddMode
+                ? imageIdsToAdd.length === 1
+                  ? 'Add to collections'
+                  : `Add ${imageIdsToAdd.length.toLocaleString()} images to collections`
+                : 'Collections'}
+            </h2>
+            {isAddMode && (
+              <p className="text-neutral-500 text-xs mt-0.5">
+                Pick as many as you like — tap again to remove.
+              </p>
+            )}
+          </div>
+          {isAddMode ? (
+            <button
+              onClick={onClose}
+              className="px-4 py-1.5 bg-white text-black rounded-lg text-sm font-medium hover:bg-neutral-200 transition-colors"
+            >
+              Done
+            </button>
+          ) : (
+            <button
+              onClick={onClose}
+              aria-label="Close"
+              className="p-2 hover:bg-neutral-800 rounded-lg transition-colors"
+            >
+              <svg className="w-5 h-5 text-neutral-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+              </svg>
+            </button>
+          )}
         </div>
 
         {/* Create new collection */}
@@ -349,13 +420,38 @@ export default function CollectionsPanel({
 
                   {/* Actions */}
                   {isAddMode ? (
-                    <button
-                      onClick={() => addImagesToCollection(collection.id)}
-                      disabled={addingTo === collection.id}
-                      className="px-3 py-1.5 bg-blue-600 text-white rounded text-sm font-medium hover:bg-blue-500 disabled:opacity-50 transition-colors"
-                    >
-                      {addingTo === collection.id ? 'Adding...' : 'Add'}
-                    </button>
+                    (() => {
+                      const total = imageIdsToAdd.length;
+                      const inCount = memberCounts.get(collection.id) ?? 0;
+                      const added = inCount >= total;
+                      const busy = busyId === collection.id;
+                      return (
+                        <button
+                          onClick={() => setMembership(collection.id, collection.name, !added, inCount)}
+                          disabled={busy}
+                          aria-pressed={added}
+                          title={added ? `Remove from ${collection.name}` : `Add to ${collection.name}`}
+                          className={`group/toggle flex-shrink-0 min-w-[92px] px-3 py-1.5 rounded text-sm font-medium transition-colors disabled:opacity-50 flex items-center justify-center gap-1 ${
+                            added
+                              ? 'bg-green-900/50 text-green-300 hover:bg-red-900/50 hover:text-red-300'
+                              : 'bg-blue-600 text-white hover:bg-blue-500'
+                          }`}
+                        >
+                          {busy ? (
+                            '…'
+                          ) : added ? (
+                            <>
+                              <span className="group-hover/toggle:hidden">✓ Added</span>
+                              <span className="hidden group-hover/toggle:inline">Remove</span>
+                            </>
+                          ) : inCount > 0 ? (
+                            `Add (${inCount}/${total})`
+                          ) : (
+                            '+ Add'
+                          )}
+                        </button>
+                      );
+                    })()
                   ) : (
                     <div className="flex items-center gap-1 flex-shrink-0">
                       {onViewCollection && (
