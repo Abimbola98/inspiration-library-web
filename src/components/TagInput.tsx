@@ -8,15 +8,15 @@
  * - Ability to create new tags on the fly
  * - Display of selected tags as removable chips
  * 
- * Used for subjects, techniques, mediums, sources, and genres.
+ * Used across all tag categories defined in src/lib/supabase.ts.
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { supabase } from '@/lib/supabase';
+import { supabase, TagCategory } from '@/lib/supabase';
 
 type TagInputProps = {
   // Which tag category
-  category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres';
+  category: TagCategory;
   
   // Currently selected tag names
   selectedTags: string[];

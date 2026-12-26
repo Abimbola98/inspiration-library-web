@@ -4,14 +4,21 @@
  * BatchTagPanel Component
  * 
  * Fixed panel for acting on several selected images at once:
- * - batch tagging across all five tag categories + artist
+ * - batch tagging across all tag categories + artist
  * - add to a collection
  * - favourite / unfavourite
  * - delete (confirmation lives in the parent)
  */
 
 import { useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import {
+  supabase,
+  TAG_CATEGORIES,
+  TAG_CATEGORY_KEYS,
+  TagCategory,
+  TagValues,
+  createEmptyTagValues,
+} from '@/lib/supabase';
 import { useToast } from './Toast';
 import TagInput from './TagInput';
 import CollectionsPanel from './CollectionsPanel';
@@ -40,13 +47,13 @@ export default function BatchTagPanel({
 }: BatchTagPanelProps) {
   const { showToast } = useToast();
   const [artist, setArtist] = useState('');
-  const [subjects, setSubjects] = useState<string[]>([]);
-  const [techniques, setTechniques] = useState<string[]>([]);
-  const [mediums, setMediums] = useState<string[]>([]);
-  const [sources, setSources] = useState<string[]>([]);
-  const [genres, setGenres] = useState<string[]>([]);
+  const [tags, setTags] = useState<TagValues>(createEmptyTagValues);
   const [loading, setLoading] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
+
+  function setCategoryTags(category: TagCategory, nextTags: string[]) {
+    setTags((prev) => ({ ...prev, [category]: nextTags }));
+  }
 
   async function handleApply() {
     setLoading(true);
@@ -65,15 +72,15 @@ export default function BatchTagPanel({
         tableName: string,
         tagTableName: string,
         idColumn: string,
-        tags: string[]
+        selectedTags: string[]
       ) {
-        if (tags.length === 0) return;
+        if (selectedTags.length === 0) return;
 
         // Get tag IDs
         const { data: tagRecords } = await supabase
           .from(tagTableName)
           .select('id, name')
-          .in('name', tags);
+          .in('name', selectedTags);
 
         if (!tagRecords || tagRecords.length === 0) return;
 
@@ -98,13 +105,11 @@ export default function BatchTagPanel({
       }
 
       // Add all tag types
-      await Promise.all([
-        addTags('image_subjects', 'subjects', 'subject_id', subjects),
-        addTags('image_techniques', 'techniques', 'technique_id', techniques),
-        addTags('image_mediums', 'mediums', 'medium_id', mediums),
-        addTags('image_sources', 'sources', 'source_id', sources),
-        addTags('image_genres', 'genres', 'genre_id', genres),
-      ]);
+      await Promise.all(
+        TAG_CATEGORIES.map((config) =>
+          addTags(config.junctionTable, config.key, config.idColumn, tags[config.key])
+        )
+      );
 
       const count = selectedImageIds.length;
       showToast(`Tagged ${count.toLocaleString()} image${count === 1 ? '' : 's'}`, 'success');
@@ -117,7 +122,8 @@ export default function BatchTagPanel({
     }
   }
 
-  const hasChanges = artist || subjects.length > 0 || techniques.length > 0 || mediums.length > 0 || sources.length > 0 || genres.length > 0;
+  const hasChanges =
+    Boolean(artist) || TAG_CATEGORY_KEYS.some((key) => tags[key].length > 0);
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 bg-neutral-900 border-t border-neutral-700 p-4 shadow-2xl">
@@ -160,7 +166,7 @@ export default function BatchTagPanel({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
           {/* Artist */}
           <div>
             <label className="text-neutral-400 text-xs block mb-1">Artist</label>
@@ -173,67 +179,21 @@ export default function BatchTagPanel({
             />
           </div>
 
-          {/* Subjects */}
-          <div>
-            <label className="text-neutral-400 text-xs block mb-1">Subjects</label>
-            <TagInput
-              category="subjects"
-              selectedTags={subjects}
-              onChange={setSubjects}
-              placeholder="Add subjects..."
-              dropUp
-            />
-          </div>
+          {/* All tag categories */}
+          {TAG_CATEGORIES.map((config) => (
+            <div key={config.key}>
+              <label className="text-neutral-400 text-xs block mb-1">{config.label}</label>
+              <TagInput
+                category={config.key}
+                selectedTags={tags[config.key]}
+                onChange={(next) => setCategoryTags(config.key, next)}
+                placeholder={`Add ${config.label.toLowerCase()}...`}
+                dropUp
+              />
+            </div>
+          ))}
 
-          {/* Techniques */}
-          <div>
-            <label className="text-neutral-400 text-xs block mb-1">Techniques</label>
-            <TagInput
-              category="techniques"
-              selectedTags={techniques}
-              onChange={setTechniques}
-              placeholder="Add techniques..."
-              dropUp
-            />
-          </div>
-
-          {/* Mediums */}
-          <div>
-            <label className="text-neutral-400 text-xs block mb-1">Mediums</label>
-            <TagInput
-              category="mediums"
-              selectedTags={mediums}
-              onChange={setMediums}
-              placeholder="Add mediums..."
-              dropUp
-            />
-          </div>
-
-          {/* Sources */}
-          <div>
-            <label className="text-neutral-400 text-xs block mb-1">Sources</label>
-            <TagInput
-              category="sources"
-              selectedTags={sources}
-              onChange={setSources}
-              placeholder="Add sources..."
-              dropUp
-            />
-          </div>
-
-          {/* Genres */}
-          <div>
-            <label className="text-neutral-400 text-xs block mb-1">Genres</label>
-            <TagInput
-              category="genres"
-              selectedTags={genres}
-              onChange={setGenres}
-              placeholder="Add genres..."
-              dropUp
-            />
-          </div>
-
-          {/* Apply button */}
+          {/* Action buttons */}
           <div className="flex items-end gap-2">
             <button
               onClick={() => setShowCollections(true)}
@@ -247,7 +207,7 @@ export default function BatchTagPanel({
             <button
               onClick={handleApply}
               disabled={loading || !hasChanges}
-              className="py-1.5 px-4 bg-white text-black rounded font-medium text-sm hover:bg-neutral-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="py-1.5 px-4 bg-white text-black rounded font-medium text-sm hover:bg-neutral-200 transition-colors disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
             >
               {loading ? 'Applying...' : 'Apply Tags'}
             </button>
