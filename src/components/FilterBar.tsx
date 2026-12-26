@@ -60,10 +60,29 @@ function SortIcon({ path }: { path: string }) {
   );
 }
 
-// One button (where Shuffle used to be) opening Shuffle / Newest / Oldest.
+// Pick left vs right alignment for a dropdown menu so it never clips past the
+// viewport edges regardless of where its trigger sits in the filter bar.
+function getDropdownAlign(
+  triggerEl: HTMLElement | null,
+  menuWidth: number,
+  preferRight = false
+): 'left' | 'right' {
+  if (!triggerEl || typeof window === 'undefined') return preferRight ? 'right' : 'left';
+  const rect = triggerEl.getBoundingClientRect();
+  const pad = 16;
+  const fitsLeft = rect.left + menuWidth <= window.innerWidth - pad;
+  const fitsRight = rect.right - menuWidth >= pad;
+  if (preferRight) {
+    return fitsRight || !fitsLeft ? 'right' : 'left';
+  }
+  return !fitsLeft && fitsRight ? 'right' : 'left';
+}
+
+// One icon-only button opening Shuffle / Newest / Oldest.
 // Picking Shuffle again deals a new random order.
 function SortMenu({ value, onChange }: { value: SortMode; onChange: (mode: SortMode) => void }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [align, setAlign] = useState<'left' | 'right'>('right');
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -83,26 +102,31 @@ function SortMenu({ value, onChange }: { value: SortMode; onChange: (mode: SortM
 
   const current = SORT_OPTIONS.find((o) => o.value === value) ?? SORT_OPTIONS[0];
 
+  function handleToggle() {
+    setIsOpen((open) => {
+      const next = !open;
+      if (next) setAlign(getDropdownAlign(ref.current, 192, true));
+      return next;
+    });
+  }
+
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative flex-shrink-0">
       <button
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={handleToggle}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-label={`Sort order: ${current.label}`}
-        className="px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-neutral-300 text-sm hover:border-neutral-600 hover:text-white transition-colors flex items-center gap-2"
+        title={`Sort: ${current.label}`}
+        className="p-2.5 bg-neutral-800 border border-yellow-500/70 rounded-lg text-yellow-400 hover:border-yellow-400 hover:text-yellow-300 transition-colors flex items-center justify-center"
       >
         <SortIcon path={current.icon} />
-        <span className="hidden md:inline">{current.short}</span>
-        <svg className="hidden md:block w-3 h-3 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-        </svg>
       </button>
 
       {isOpen && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1 w-48 py-1 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden"
+          className={`absolute ${align === 'right' ? 'right-0' : 'left-0'} top-full mt-1 w-48 py-1 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden`}
         >
           {SORT_OPTIONS.map((option) => {
             const selected = option.value === value;
@@ -149,6 +173,7 @@ type TagDropdownProps = {
 
 function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, colorClass, badgeClass }: TagDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [align, setAlign] = useState<'left' | 'right'>('left');
   const [allTags, setAllTags] = useState<string[]>([]);
   const [searchValue, setSearchValue] = useState('');
   const [isCreating, setIsCreating] = useState(false);
@@ -278,11 +303,19 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
     }
   }
 
+  function handleToggle() {
+    setIsOpen((open) => {
+      const next = !open;
+      if (next) setAlign(getDropdownAlign(ref.current, 256, false));
+      return next;
+    });
+  }
+
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative flex-shrink-0">
       <button
-        onClick={() => setIsOpen(!isOpen)}
-        className={`px-3 py-2 rounded-lg text-sm border transition-colors ${
+        onClick={handleToggle}
+        className={`h-[38px] px-2.5 lg:px-1.5 xl:px-2 2xl:px-2.5 rounded-lg text-sm lg:text-xs xl:text-[13px] 2xl:text-sm whitespace-nowrap border transition-colors flex items-center ${
           selected.length > 0
             ? colorClass
             : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:border-neutral-600'
@@ -290,14 +323,14 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
       >
         {label}
         {selected.length > 0 && (
-          <span className={`ml-1.5 px-1.5 py-0.5 rounded text-xs ${badgeClass}`}>
+          <span className={`ml-1 px-1.5 py-0.5 rounded text-xs ${badgeClass}`}>
             {selected.length}
           </span>
         )}
       </button>
       
       {isOpen && (
-        <div className="absolute top-full left-0 mt-1 w-64 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden">
+        <div className={`absolute top-full ${align === 'right' ? 'right-0' : 'left-0'} mt-1 w-64 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden`}>
           {/* Search input */}
           <div className="p-2 border-b border-neutral-700">
             <input
@@ -312,7 +345,7 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
           </div>
           
           {/* Tag list */}
-          <div className="max-h-52 overflow-y-auto">
+          <div className="max-h-52 overflow-y-auto overflow-x-hidden">
             {/* Create new tag option */}
             {isNewTag && (
               <button
@@ -358,7 +391,8 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
                     <>
                       <button
                         onClick={() => onToggle(tag)}
-                        className={`flex-1 px-3 py-2 text-left text-sm flex items-center gap-2 ${
+                        title={tag}
+                        className={`flex-1 min-w-0 px-3 py-2 text-left text-sm flex items-center gap-2 ${
                           selected.includes(tag) ? 'text-white' : 'text-neutral-300'
                         }`}
                       >
@@ -413,6 +447,7 @@ function CollectionDropdown({
   onSelect: (id: string | null) => void;
 }) {
   const [isOpen, setIsOpen] = useState(false);
+  const [align, setAlign] = useState<'left' | 'right'>('right');
   const [collections, setCollections] = useState<CollectionOption[]>([]);
   const ref = useRef<HTMLDivElement>(null);
 
@@ -446,14 +481,26 @@ function CollectionDropdown({
 
   const selectedName = collections.find((c) => c.id === selectedId)?.name;
 
+  function handleToggle() {
+    setIsOpen((open) => {
+      const next = !open;
+      if (next) setAlign(getDropdownAlign(ref.current, 256, true));
+      return next;
+    });
+  }
+
   return (
-    <div ref={ref} className="relative">
+    <div ref={ref} className="relative flex-shrink-0">
       <button
-        onClick={() => setIsOpen(!isOpen)}
-        className={`px-3 py-2 rounded-lg text-sm border transition-colors flex items-center gap-1.5 ${
+        onClick={handleToggle}
+        aria-haspopup="listbox"
+        aria-expanded={isOpen}
+        aria-label={selectedName ? `Collection filter: ${selectedName}` : 'Filter by collection'}
+        title={selectedName ? `Collection: ${selectedName}` : 'Collections'}
+        className={`p-2.5 rounded-lg border transition-colors flex items-center justify-center ${
           selectedId
-            ? 'bg-yellow-900/50 border-yellow-700 text-yellow-300'
-            : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:border-neutral-600'
+            ? 'bg-yellow-900/50 border-yellow-500 text-yellow-300'
+            : 'bg-neutral-800 border-yellow-500/70 text-yellow-400 hover:border-yellow-400 hover:text-yellow-300'
         }`}
       >
         <svg
@@ -469,11 +516,10 @@ function CollectionDropdown({
             d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118L2.98 9.11c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
           />
         </svg>
-        {selectedName || 'Collections'}
       </button>
 
       {isOpen && (
-        <div className="absolute top-full left-0 mt-1 w-64 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden">
+        <div className={`absolute top-full ${align === 'right' ? 'right-0' : 'left-0'} mt-1 w-64 bg-neutral-800 border border-neutral-700 rounded-lg shadow-xl z-30 overflow-hidden`}>
           <div className="max-h-64 overflow-y-auto">
             {collections.length === 0 ? (
               <div className="px-3 py-2 text-neutral-500 text-sm">
@@ -622,16 +668,16 @@ export default function FilterBar({
 
   return (
     <div className="sticky top-0 z-20 bg-neutral-950 pb-4 pt-2 -mx-4 px-4 md:-mx-8 md:px-8">
-      {/* Main filter row */}
-      <div className="flex flex-wrap items-center gap-2 md:gap-2.5">
-        {/* Text search — grows to fill the row on mobile, fixed width on desktop */}
-        <div className="relative flex-1 md:flex-none">
+      {/* Main filter row — stays on a single line across desktop widths */}
+      <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:gap-1 xl:gap-1.5 2xl:gap-2">
+        {/* Text search — grows to fill the row on mobile, keeps full width on desktop and shrinks only if needed */}
+        <div className="relative flex-1 min-w-0 md:min-w-[180px] lg:flex-[0_1_220px] xl:flex-[0_1_260px] lg:min-w-[110px]">
           <input
             type="text"
             value={filters.searchText}
             onChange={(e) => onChange({ ...filters, searchText: e.target.value })}
             placeholder="Search tags, notes, collections…"
-            className="w-full md:w-72 px-3 py-2 pl-9 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+            className="w-full px-3 py-2 pl-9 leading-5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
           />
           <svg
             className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500"
@@ -651,7 +697,7 @@ export default function FilterBar({
         {/* Mobile-only Filters toggle (the dropdown cluster collapses behind this) */}
         <button
           onClick={() => setMobileFiltersOpen((open) => !open)}
-          className={`md:hidden px-3 py-2 rounded-lg text-sm border transition-colors flex items-center gap-1.5 ${
+          className={`md:hidden flex-shrink-0 px-3 py-2 leading-5 rounded-lg text-sm border transition-colors flex items-center gap-1.5 ${
             mobileFiltersOpen || mobileActiveCount > 0
               ? 'bg-neutral-700 border-neutral-600 text-white'
               : 'bg-neutral-800 border-neutral-700 text-neutral-300'
@@ -696,10 +742,10 @@ export default function FilterBar({
 
         {/* AND/OR toggle */}
         {hasTagFilters && (
-          <div className="flex items-center bg-neutral-800 rounded-lg p-0.5">
+          <div className="flex-shrink-0 flex items-center bg-neutral-800 rounded-lg p-0.5">
             <button
               onClick={() => onChange({ ...filters, filterMode: 'AND' })}
-              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+              className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
                 filters.filterMode === 'AND'
                   ? 'bg-neutral-600 text-white'
                   : 'text-neutral-400 hover:text-white'
@@ -709,7 +755,7 @@ export default function FilterBar({
             </button>
             <button
               onClick={() => onChange({ ...filters, filterMode: 'OR' })}
-              className={`px-3 py-1.5 rounded text-xs font-medium transition-colors ${
+              className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
                 filters.filterMode === 'OR'
                   ? 'bg-neutral-600 text-white'
                   : 'text-neutral-400 hover:text-white'
@@ -722,8 +768,8 @@ export default function FilterBar({
         </div>
         {/* End tag/collection cluster */}
 
-        {/* Spacer — desktop only (mobile has no inline spacer to keep the row tight) */}
-        <div className="hidden md:block flex-1" />
+        {/* Spacer — desktop only (pushes Sort & Clear to the right without forcing a wrap) */}
+        <div className="hidden lg:block flex-1 min-w-0" />
 
         {/* Sort: shuffle / newest / oldest */}
         <SortMenu value={sortMode} onChange={onSortChange} />
@@ -732,7 +778,7 @@ export default function FilterBar({
         {hasActiveFilters && (
           <button
             onClick={clearFilters}
-            className="px-3 py-2 text-neutral-400 text-sm hover:text-white transition-colors"
+            className="flex-shrink-0 px-2.5 py-2 leading-5 text-neutral-400 text-sm hover:text-white transition-colors whitespace-nowrap"
           >
             Clear
           </button>
