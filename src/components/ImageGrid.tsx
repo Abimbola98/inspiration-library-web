@@ -4,7 +4,7 @@
  * ImageGrid Component
  * 
  * Main grid display with:
- * - Filtering by text and five tag categories
+ * - Filtering by text and all tag categories
  * - Sort: stable shuffle (fresh each visit) or by date added; persists through filter changes
  * - Batch selection mode
  */
@@ -12,7 +12,15 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import Masonry from 'react-masonry-css';
 import NextImage from 'next/image';
-import { supabase, Image } from '@/lib/supabase';
+import {
+  supabase,
+  Image,
+  TAG_CATEGORIES,
+  TAG_CATEGORY_KEYS,
+  TagCategoryConfig,
+  TagValues,
+  createEmptyTagValues,
+} from '@/lib/supabase';
 import {
   fetchFavoriteImageIds,
   setFavorite,
@@ -82,13 +90,7 @@ const DENSITY_OPTIONS: Array<{ value: Density; cells: number; label: string }> =
   { value: 'small', cells: 4, label: 'Small thumbnails' },
 ];
 
-type ImageWithTags = Image & {
-  subjects: string[];
-  techniques: string[];
-  mediums: string[];
-  sources: string[];
-  genres: string[];
-};
+type ImageWithTags = Image & TagValues;
 
 type GridCardProps = {
   image: ImageWithTags;
@@ -141,9 +143,11 @@ function GridCard({
   // Hover overlay shows meaningful info (artist / tags), not the raw filename
   const overlayTags = [
     ...image.subjects,
+    ...image.colours,
+    ...image.moods,
     ...image.techniques,
-    ...image.mediums,
     ...image.genres,
+    ...image.mediums,
   ].slice(0, 3);
   const hasOverlayInfo = Boolean(image.artist) || overlayTags.length > 0;
 
@@ -317,16 +321,12 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   
   // Filter state
-  const [filters, setFilters] = useState<FilterState>({
+  const [filters, setFilters] = useState<FilterState>(() => ({
+    ...createEmptyTagValues(),
     searchText: '',
-    subjects: [],
-    techniques: [],
-    mediums: [],
-    sources: [],
-    genres: [],
     filterMode: 'AND',
     collectionId: null,
-  });
+  }));
 
   // Image ids in the currently filtered collection (null = no collection filter)
   const [collectionImageIds, setCollectionImageIds] = useState<Set<string> | null>(null);
@@ -395,6 +395,44 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     };
   }, [filters.collectionId]);
 
+  async function fetchTagMap(config: TagCategoryConfig): Promise<Map<string, string[]>> {
+    const map = new Map<string, string[]>();
+    const chunkSize = 5000;
+    let offset = 0;
+
+    while (true) {
+      const { data, error } = await supabase
+        .from(config.junctionTable)
+        .select(`image_id, ${config.key}(name)`)
+        .order('image_id')
+        .order(config.idColumn)
+        .range(offset, offset + chunkSize - 1);
+
+      if (error) {
+        // New taxonomy tables may not exist yet before the SQL migration is run
+        console.warn(`Skipping ${config.junctionTable}:`, error.message);
+        return map;
+      }
+      if (!data || data.length === 0) break;
+
+      for (const link of data as any[]) {
+        const tagName = link[config.key]?.name;
+        if (tagName) {
+          const list = map.get(link.image_id);
+          if (list) list.push(tagName);
+          else map.set(link.image_id, [tagName]);
+        }
+      }
+
+      // Stop when a page returns fewer rows than requested (unless it hit PostgREST's
+      // 1,000-row default cap, in which case continue advancing by returned rows).
+      if (data.length < chunkSize && data.length !== 1000) break;
+      offset += data.length;
+    }
+
+    return map;
+  }
+
   async function fetchImages() {
     setLoading(true);
 
@@ -402,94 +440,46 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     fetchFavoriteImageIds().then(setFavoriteIds);
     refreshCollectionNames();
 
-    // Fetch all images
-    const { data: imageData, error } = await supabase
-      .from('images')
-      .select('*')
-      .order('created_at', { ascending: false });
-    
-    if (error) {
-      console.error('Error fetching images:', error);
-      setLoading(false);
-      return;
+    // Fetch all images (paginated so large libraries never hit PostgREST max_rows)
+    const imageData: Image[] = [];
+    const chunkSize = 5000;
+    for (let offset = 0; ; ) {
+      const { data, error } = await supabase
+        .from('images')
+        .select('*')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: false })
+        .range(offset, offset + chunkSize - 1);
+
+      if (error) {
+        console.error('Error fetching images:', error);
+        setLoading(false);
+        return;
+      }
+      if (!data || data.length === 0) break;
+      imageData.push(...data);
+      if (data.length < chunkSize && data.length !== 1000) break;
+      offset += data.length;
     }
 
-    // Fetch all tag relationships
-    const [
-      { data: subjectLinks },
-      { data: techniqueLinks },
-      { data: mediumLinks },
-      { data: sourceLinks },
-      { data: genreLinks }
-    ] = await Promise.all([
-      supabase.from('image_subjects').select('image_id, subjects(name)'),
-      supabase.from('image_techniques').select('image_id, techniques(name)'),
-      supabase.from('image_mediums').select('image_id, mediums(name)'),
-      supabase.from('image_sources').select('image_id, sources(name)'),
-      supabase.from('image_genres').select('image_id, genres(name)'),
-    ]);
-
-    // Build maps of image_id -> tags
-    const subjectMap = new Map<string, string[]>();
-    const techniqueMap = new Map<string, string[]>();
-    const mediumMap = new Map<string, string[]>();
-    const sourceMap = new Map<string, string[]>();
-    const genreMap = new Map<string, string[]>();
-
-    subjectLinks?.forEach((link: any) => {
-      const imageId = link.image_id;
-      const tagName = link.subjects?.name;
-      if (tagName) {
-        if (!subjectMap.has(imageId)) subjectMap.set(imageId, []);
-        subjectMap.get(imageId)!.push(tagName);
-      }
-    });
-
-    techniqueLinks?.forEach((link: any) => {
-      const imageId = link.image_id;
-      const tagName = link.techniques?.name;
-      if (tagName) {
-        if (!techniqueMap.has(imageId)) techniqueMap.set(imageId, []);
-        techniqueMap.get(imageId)!.push(tagName);
-      }
-    });
-
-    mediumLinks?.forEach((link: any) => {
-      const imageId = link.image_id;
-      const tagName = link.mediums?.name;
-      if (tagName) {
-        if (!mediumMap.has(imageId)) mediumMap.set(imageId, []);
-        mediumMap.get(imageId)!.push(tagName);
-      }
-    });
-
-    sourceLinks?.forEach((link: any) => {
-      const imageId = link.image_id;
-      const tagName = link.sources?.name;
-      if (tagName) {
-        if (!sourceMap.has(imageId)) sourceMap.set(imageId, []);
-        sourceMap.get(imageId)!.push(tagName);
-      }
-    });
-
-    genreLinks?.forEach((link: any) => {
-      const imageId = link.image_id;
-      const tagName = link.genres?.name;
-      if (tagName) {
-        if (!genreMap.has(imageId)) genreMap.set(imageId, []);
-        genreMap.get(imageId)!.push(tagName);
-      }
-    });
+    // Fetch all tag relationships in parallel across all categories
+    const tagMaps = new Map(
+      await Promise.all(
+        TAG_CATEGORIES.map(async (config) => [config.key, await fetchTagMap(config)] as const)
+      )
+    );
 
     // Combine into images with tags
-    const imagesWithTags: ImageWithTags[] = (imageData || []).map((img) => ({
-      ...img,
-      subjects: subjectMap.get(img.id) || [],
-      techniques: techniqueMap.get(img.id) || [],
-      mediums: mediumMap.get(img.id) || [],
-      sources: sourceMap.get(img.id) || [],
-      genres: genreMap.get(img.id) || [],
-    }));
+    const imagesWithTags: ImageWithTags[] = imageData.map((img) => {
+      const imgTags = createEmptyTagValues();
+      for (const key of TAG_CATEGORY_KEYS) {
+        imgTags[key] = tagMaps.get(key)?.get(img.id) || [];
+      }
+      return {
+        ...img,
+        ...imgTags,
+      };
+    });
 
     setImages(imagesWithTags);
     setLoading(false);
@@ -529,11 +519,7 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
           img.artist,
           img.filename,
           img.notes,
-          ...img.subjects,
-          ...img.techniques,
-          ...img.mediums,
-          ...img.sources,
-          ...img.genres,
+          ...TAG_CATEGORY_KEYS.flatMap((key) => img[key]),
           ...(collectionNames.get(img.id) ?? []),
           favoriteIds.has(img.id) ? 'favourites favorites' : '',
         ]
@@ -566,16 +552,13 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
       });
     }
 
-    // Tag filters
-    const tagFilters = [
-      { selected: filters.subjects, imageTags: (img: ImageWithTags) => img.subjects },
-      { selected: filters.techniques, imageTags: (img: ImageWithTags) => img.techniques },
-      { selected: filters.mediums, imageTags: (img: ImageWithTags) => img.mediums },
-      { selected: filters.sources, imageTags: (img: ImageWithTags) => img.sources },
-      { selected: filters.genres, imageTags: (img: ImageWithTags) => img.genres },
-    ];
-
-    const activeTagFilters = tagFilters.filter(f => f.selected.length > 0);
+    // Tag filters across all categories
+    const activeTagFilters = TAG_CATEGORY_KEYS
+      .filter((key) => filters[key].length > 0)
+      .map((key) => ({
+        selected: filters[key],
+        imageTags: (img: ImageWithTags) => img[key],
+      }));
 
     if (activeTagFilters.length > 0) {
       result = result.filter((img) => {
@@ -759,11 +742,7 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
         const chunk = ids.slice(i, i + 100);
         await Promise.all(
           [
-            'image_subjects',
-            'image_techniques',
-            'image_mediums',
-            'image_sources',
-            'image_genres',
+            ...TAG_CATEGORIES.map((config) => config.junctionTable),
             'collection_images',
           ].map((table) => supabase.from(table).delete().in('image_id', chunk))
         );
@@ -940,12 +919,8 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
           <button
             onClick={() =>
               setFilters({
+                ...createEmptyTagValues(),
                 searchText: '',
-                subjects: [],
-                techniques: [],
-                mediums: [],
-                sources: [],
-                genres: [],
                 filterMode: filters.filterMode,
                 collectionId: null,
               })

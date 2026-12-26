@@ -7,12 +7,20 @@
  * - Filename
  * - Artist
  * - Notes
- * - Five tag categories: Subjects, Techniques, Mediums, Sources, Genres
+ * - All tag categories defined in src/lib/supabase.ts
  */
 
 import { useEffect, useCallback, useRef, useState } from 'react';
 import NextImage from 'next/image';
-import { supabase, Image } from '@/lib/supabase';
+import {
+  supabase,
+  Image,
+  TAG_CATEGORIES,
+  TAG_CATEGORY_KEYS,
+  TagCategory,
+  TagValues,
+  createEmptyTagValues,
+} from '@/lib/supabase';
 import { thumbUrlFor } from '@/lib/thumbnails';
 import { useToast } from './Toast';
 import TagInput from './TagInput';
@@ -55,11 +63,8 @@ export default function Lightbox({
   const [filename, setFilename] = useState(image.filename || '');
   const [artist, setArtist] = useState(image.artist || '');
   const [notes, setNotes] = useState(image.notes || '');
-  const [subjects, setSubjects] = useState<string[]>([]);
-  const [techniques, setTechniques] = useState<string[]>([]);
-  const [mediums, setMediums] = useState<string[]>([]);
-  const [sources, setSources] = useState<string[]>([]);
-  const [genres, setGenres] = useState<string[]>([]);
+  const [tags, setTags] = useState<TagValues>(createEmptyTagValues);
+  const [savedTags, setSavedTags] = useState<TagValues>(createEmptyTagValues);
   
   // Collections this image belongs to
   const [imageCollections, setImageCollections] = useState<{ id: string; name: string }[]>([]);
@@ -68,6 +73,10 @@ export default function Lightbox({
   // Loading states
   const [loading, setLoading] = useState(false);
   const [tagsLoading, setTagsLoading] = useState(true);
+
+  function setCategoryTags(category: TagCategory, nextTags: string[]) {
+    setTags((prev) => ({ ...prev, [category]: nextTags }));
+  }
 
   // Reset per-image state when navigating prev/next (the component is no longer
   // remounted per image, so state initializers don't re-run on their own)
@@ -82,48 +91,41 @@ export default function Lightbox({
 
   // Fetch existing tags on mount
   useEffect(() => {
+    let cancelled = false;
+
     async function fetchImageTags() {
       setTagsLoading(true);
       
-      const [
-        { data: subjectData },
-        { data: techniqueData },
-        { data: mediumData },
-        { data: sourceData },
-        { data: genreData }
-      ] = await Promise.all([
-        supabase
-          .from('image_subjects')
-          .select('subject_id, subjects(name)')
-          .eq('image_id', image.id),
-        supabase
-          .from('image_techniques')
-          .select('technique_id, techniques(name)')
-          .eq('image_id', image.id),
-        supabase
-          .from('image_mediums')
-          .select('medium_id, mediums(name)')
-          .eq('image_id', image.id),
-        supabase
-          .from('image_sources')
-          .select('source_id, sources(name)')
-          .eq('image_id', image.id),
-        supabase
-          .from('image_genres')
-          .select('genre_id, genres(name)')
-          .eq('image_id', image.id),
-      ]);
-      
-      setSubjects(subjectData?.map((row: any) => row.subjects?.name).filter(Boolean) || []);
-      setTechniques(techniqueData?.map((row: any) => row.techniques?.name).filter(Boolean) || []);
-      setMediums(mediumData?.map((row: any) => row.mediums?.name).filter(Boolean) || []);
-      setSources(sourceData?.map((row: any) => row.sources?.name).filter(Boolean) || []);
-      setGenres(genreData?.map((row: any) => row.genres?.name).filter(Boolean) || []);
-      
+      const results = await Promise.all(
+        TAG_CATEGORIES.map(async (config) => {
+          const { data, error } = await supabase
+            .from(config.junctionTable)
+            .select(`${config.idColumn}, ${config.key}(name)`)
+            .eq('image_id', image.id);
+          if (error || !data) return [config.key, [] as string[]] as const;
+          const names = (data as any[])
+            .map((row) => row[config.key]?.name)
+            .filter(Boolean) as string[];
+          return [config.key, names] as const;
+        })
+      );
+
+      if (cancelled) return;
+
+      const next = createEmptyTagValues();
+      for (const [key, names] of results) {
+        next[key] = names;
+      }
+      setTags(next);
+      setSavedTags(next);
       setTagsLoading(false);
     }
     
     fetchImageTags();
+
+    return () => {
+      cancelled = true;
+    };
   }, [image.id]);
 
   // Fetch which collections this image is in
@@ -237,13 +239,13 @@ export default function Lightbox({
         }
       }
 
-      await Promise.all([
-        updateTags('image_subjects', 'subjects', 'subject_id', subjects),
-        updateTags('image_techniques', 'techniques', 'technique_id', techniques),
-        updateTags('image_mediums', 'mediums', 'medium_id', mediums),
-        updateTags('image_sources', 'sources', 'source_id', sources),
-        updateTags('image_genres', 'genres', 'genre_id', genres),
-      ]);
+      await Promise.all(
+        TAG_CATEGORIES.map((config) =>
+          updateTags(config.junctionTable, config.key, config.idColumn, tags[config.key])
+        )
+      );
+
+      setSavedTags(tags);
 
       if (onUpdate) {
         onUpdate({
@@ -268,6 +270,7 @@ export default function Lightbox({
     setFilename(image.filename || '');
     setArtist(image.artist || '');
     setNotes(image.notes || '');
+    setTags(savedTags);
     setIsEditing(false);
   }
 
@@ -294,11 +297,9 @@ export default function Lightbox({
     try {
       // Delete from junction tables first (in case no cascade)
       await Promise.all([
-        supabase.from('image_subjects').delete().eq('image_id', image.id),
-        supabase.from('image_techniques').delete().eq('image_id', image.id),
-        supabase.from('image_mediums').delete().eq('image_id', image.id),
-        supabase.from('image_sources').delete().eq('image_id', image.id),
-        supabase.from('image_genres').delete().eq('image_id', image.id),
+        ...TAG_CATEGORIES.map((config) =>
+          supabase.from(config.junctionTable).delete().eq('image_id', image.id)
+        ),
         supabase.from('collection_images').delete().eq('image_id', image.id),
       ]);
       
@@ -340,14 +341,7 @@ export default function Lightbox({
     }
   }
 
-  // Tag display colors
-  const tagColors = {
-    subjects: 'bg-blue-900/50 text-blue-300',
-    techniques: 'bg-purple-900/50 text-purple-300',
-    mediums: 'bg-green-900/50 text-green-300',
-    sources: 'bg-teal-900/50 text-teal-300',
-    genres: 'bg-orange-900/50 text-orange-300',
-  };
+  const hasAnyTags = TAG_CATEGORY_KEYS.some((key) => tags[key].length > 0);
 
   // Portrait images get more vertical room on mobile (where the layout stacks)
   const isPortrait = Boolean(image.width && image.height && image.height > image.width);
@@ -500,55 +494,17 @@ export default function Lightbox({
                   />
                 </div>
 
-                <div>
-                  <label className="text-neutral-400 text-sm block mb-1">Subjects</label>
-                  <TagInput
-                    category="subjects"
-                    selectedTags={subjects}
-                    onChange={setSubjects}
-                    placeholder="Solo Portrait, Group Portrait..."
-                  />
-                </div>
-
-                <div>
-                  <label className="text-neutral-400 text-sm block mb-1">Techniques</label>
-                  <TagInput
-                    category="techniques"
-                    selectedTags={techniques}
-                    onChange={setTechniques}
-                    placeholder="Camera Below, Camera Above..."
-                  />
-                </div>
-
-                <div>
-                  <label className="text-neutral-400 text-sm block mb-1">Mediums</label>
-                  <TagInput
-                    category="mediums"
-                    selectedTags={mediums}
-                    onChange={setMediums}
-                    placeholder="Manga, Anime, Film..."
-                  />
-                </div>
-
-                <div>
-                  <label className="text-neutral-400 text-sm block mb-1">Sources</label>
-                  <TagInput
-                    category="sources"
-                    selectedTags={sources}
-                    onChange={setSources}
-                    placeholder="Instagram, Pinterest..."
-                  />
-                </div>
-
-                <div>
-                  <label className="text-neutral-400 text-sm block mb-1">Genres</label>
-                  <TagInput
-                    category="genres"
-                    selectedTags={genres}
-                    onChange={setGenres}
-                    placeholder="Sports, Music, Events..."
-                  />
-                </div>
+                {TAG_CATEGORIES.map((config) => (
+                  <div key={config.key}>
+                    <label className="text-neutral-400 text-sm block mb-1">{config.label}</label>
+                    <TagInput
+                      category={config.key}
+                      selectedTags={tags[config.key]}
+                      onChange={(next) => setCategoryTags(config.key, next)}
+                      placeholder={config.placeholder}
+                    />
+                  </div>
+                ))}
 
                 <div>
                   <label className="text-neutral-400 text-sm block mb-1">Notes</label>
@@ -596,70 +552,22 @@ export default function Lightbox({
                   </div>
                 ) : (
                   <>
-                    {subjects.length > 0 && (
-                      <div>
-                        <span className="text-neutral-400 block mb-1">Subjects</span>
-                        <div className="flex flex-wrap gap-1">
-                          {subjects.map((tag) => (
-                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.subjects}`}>
-                              {tag}
-                            </span>
-                          ))}
+                    {TAG_CATEGORIES.map((config) => {
+                      const categoryTags = tags[config.key];
+                      if (categoryTags.length === 0) return null;
+                      return (
+                        <div key={config.key}>
+                          <span className="text-neutral-400 block mb-1">{config.label}</span>
+                          <div className="flex flex-wrap gap-1">
+                            {categoryTags.map((tag) => (
+                              <span key={tag} className={`px-2 py-0.5 rounded text-xs ${config.tagClass}`}>
+                                {tag}
+                              </span>
+                            ))}
+                          </div>
                         </div>
-                      </div>
-                    )}
-
-                    {techniques.length > 0 && (
-                      <div>
-                        <span className="text-neutral-400 block mb-1">Techniques</span>
-                        <div className="flex flex-wrap gap-1">
-                          {techniques.map((tag) => (
-                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.techniques}`}>
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {mediums.length > 0 && (
-                      <div>
-                        <span className="text-neutral-400 block mb-1">Mediums</span>
-                        <div className="flex flex-wrap gap-1">
-                          {mediums.map((tag) => (
-                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.mediums}`}>
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {sources.length > 0 && (
-                      <div>
-                        <span className="text-neutral-400 block mb-1">Sources</span>
-                        <div className="flex flex-wrap gap-1">
-                          {sources.map((tag) => (
-                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.sources}`}>
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    {genres.length > 0 && (
-                      <div>
-                        <span className="text-neutral-400 block mb-1">Genres</span>
-                        <div className="flex flex-wrap gap-1">
-                          {genres.map((tag) => (
-                            <span key={tag} className={`px-2 py-0.5 rounded text-xs ${tagColors.genres}`}>
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
+                      );
+                    })}
                   </>
                 )}
 
@@ -670,7 +578,7 @@ export default function Lightbox({
                   </div>
                 )}
 
-                {!artist && !notes && subjects.length === 0 && techniques.length === 0 && mediums.length === 0 && sources.length === 0 && genres.length === 0 && !tagsLoading && (
+                {!artist && !notes && !hasAnyTags && !tagsLoading && (
                   <p className="text-neutral-500 italic">
                     No metadata yet. Click Edit to add tags and notes.
                   </p>

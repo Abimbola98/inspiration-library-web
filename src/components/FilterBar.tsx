@@ -5,22 +5,25 @@
  * 
  * Sticky filter bar with:
  * - Text search for artist/filename
- * - Five tag category filters: Subjects, Techniques, Mediums, Sources, Genres
+ * - Tag category filters across all 10 categories
  * - AND/OR toggle
  * - Sort menu: shuffle, newest first, oldest first (by date added)
  * - Ability to create and delete tags from filter dropdowns
  */
 
 import { useState, useEffect, useRef } from 'react';
-import { supabase } from '@/lib/supabase';
+import {
+  supabase,
+  TAG_CATEGORIES,
+  TAG_CATEGORY_KEYS,
+  TAG_CATEGORY_MAP,
+  TagCategory,
+  TagValues,
+  createEmptyTagValues,
+} from '@/lib/supabase';
 
-export type FilterState = {
+export type FilterState = TagValues & {
   searchText: string;
-  subjects: string[];
-  techniques: string[];
-  mediums: string[];
-  sources: string[];
-  genres: string[];
   filterMode: 'AND' | 'OR';
   // Show only images in this collection (null = all images)
   collectionId: string | null;
@@ -136,7 +139,7 @@ function SortMenu({ value, onChange }: { value: SortMode; onChange: (mode: SortM
 
 type TagDropdownProps = {
   label: string;
-  category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres';
+  category: TagCategory;
   selected: string[];
   onToggle: (tag: string) => void;
   onRemoveFromFilter: (tag: string) => void;
@@ -155,7 +158,11 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
   const inputRef = useRef<HTMLInputElement>(null);
 
   async function fetchTags() {
-    const { data } = await supabase.from(category).select('name').order('name');
+    const { data, error } = await supabase.from(category).select('name').order('name');
+    if (error) {
+      setAllTags([]);
+      return;
+    }
     setAllTags(data?.map((t) => t.name) || []);
   }
 
@@ -230,9 +237,8 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
       
       if (!tagData) return;
 
-      // Determine junction table name
-      const junctionTable = `image_${category}`;
-      const idColumn = `${category.slice(0, -1)}_id`; // e.g., "subject_id" from "subjects"
+      // Resolve junction table and FK column from shared category config
+      const { junctionTable, idColumn } = TAG_CATEGORY_MAP[category];
       
       // Delete from junction table first
       await supabase.from(junctionTable).delete().eq(idColumn, tagData.id);
@@ -513,12 +519,8 @@ function CollectionDropdown({
 // Pill colours per filter category (match the dropdown chips)
 const pillColors: Record<string, string> = {
   search: 'bg-neutral-700 text-neutral-200 border-neutral-600',
-  subjects: 'bg-blue-900/50 text-blue-300 border-blue-700',
-  techniques: 'bg-purple-900/50 text-purple-300 border-purple-700',
-  mediums: 'bg-green-900/50 text-green-300 border-green-700',
-  sources: 'bg-teal-900/50 text-teal-300 border-teal-700',
-  genres: 'bg-orange-900/50 text-orange-300 border-orange-700',
   collection: 'bg-yellow-900/50 text-yellow-300 border-yellow-700',
+  ...Object.fromEntries(TAG_CATEGORIES.map((c) => [c.key, c.pillClass])),
 };
 
 function FilterPill({
@@ -547,14 +549,6 @@ function FilterPill({
     </span>
   );
 }
-
-const TAG_CATEGORIES: Array<'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres'> = [
-  'subjects',
-  'techniques',
-  'mediums',
-  'sources',
-  'genres',
-];
 
 export default function FilterBar({
   filters,
@@ -588,7 +582,7 @@ export default function FilterBar({
     };
   }, [filters.collectionId]);
 
-  function toggleTag(category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres', tag: string) {
+  function toggleTag(category: TagCategory, tag: string) {
     const current = filters[category];
     const updated = current.includes(tag)
       ? current.filter((t) => t !== tag)
@@ -596,45 +590,31 @@ export default function FilterBar({
     onChange({ ...filters, [category]: updated });
   }
 
-  function removeFromFilter(category: 'subjects' | 'techniques' | 'mediums' | 'sources' | 'genres', tag: string) {
+  function removeFromFilter(category: TagCategory, tag: string) {
     const current = filters[category];
     const updated = current.filter((t) => t !== tag);
     onChange({ ...filters, [category]: updated });
   }
 
-  const hasActiveFilters =
-    filters.searchText ||
-    filters.collectionId !== null ||
-    filters.subjects.length > 0 ||
-    filters.techniques.length > 0 ||
-    filters.mediums.length > 0 ||
-    filters.sources.length > 0 ||
-    filters.genres.length > 0;
+  const totalSelectedTags = TAG_CATEGORY_KEYS.reduce(
+    (sum, key) => sum + filters[key].length,
+    0
+  );
 
-  const hasTagFilters =
-    filters.subjects.length > 0 ||
-    filters.techniques.length > 0 ||
-    filters.mediums.length > 0 ||
-    filters.sources.length > 0 ||
-    filters.genres.length > 0;
+  const hasTagFilters = totalSelectedTags > 0;
+
+  const hasActiveFilters =
+    Boolean(filters.searchText) ||
+    filters.collectionId !== null ||
+    hasTagFilters;
 
   // Number of filters hidden behind the mobile "Filters" toggle (search stays visible)
-  const mobileActiveCount =
-    filters.subjects.length +
-    filters.techniques.length +
-    filters.mediums.length +
-    filters.sources.length +
-    filters.genres.length +
-    (filters.collectionId ? 1 : 0);
+  const mobileActiveCount = totalSelectedTags + (filters.collectionId ? 1 : 0);
 
   function clearFilters() {
     onChange({
+      ...createEmptyTagValues(),
       searchText: '',
-      subjects: [],
-      techniques: [],
-      mediums: [],
-      sources: [],
-      genres: [],
       filterMode: filters.filterMode,
       collectionId: null,
     });
@@ -643,7 +623,7 @@ export default function FilterBar({
   return (
     <div className="sticky top-0 z-20 bg-neutral-950 pb-4 pt-2 -mx-4 px-4 md:-mx-8 md:px-8">
       {/* Main filter row */}
-      <div className="flex flex-wrap items-center gap-2 md:gap-3">
+      <div className="flex flex-wrap items-center gap-2 md:gap-2.5">
         {/* Text search — grows to fill the row on mobile, fixed width on desktop */}
         <div className="relative flex-1 md:flex-none">
           <input
@@ -695,55 +675,18 @@ export default function FilterBar({
           } md:contents w-full flex-wrap items-center gap-2 mt-1 p-3 bg-neutral-900 rounded-lg border border-neutral-800`}
         >
         {/* Tag dropdowns */}
-        <TagDropdown
-          label="Subjects"
-          category="subjects"
-          selected={filters.subjects}
-          onToggle={(tag) => toggleTag('subjects', tag)}
-          onRemoveFromFilter={(tag) => removeFromFilter('subjects', tag)}
-          colorClass="bg-blue-900/50 border-blue-700 text-blue-300"
-          badgeClass="bg-blue-600"
-        />
-
-        <TagDropdown
-          label="Techniques"
-          category="techniques"
-          selected={filters.techniques}
-          onToggle={(tag) => toggleTag('techniques', tag)}
-          onRemoveFromFilter={(tag) => removeFromFilter('techniques', tag)}
-          colorClass="bg-purple-900/50 border-purple-700 text-purple-300"
-          badgeClass="bg-purple-600"
-        />
-
-        <TagDropdown
-          label="Mediums"
-          category="mediums"
-          selected={filters.mediums}
-          onToggle={(tag) => toggleTag('mediums', tag)}
-          onRemoveFromFilter={(tag) => removeFromFilter('mediums', tag)}
-          colorClass="bg-green-900/50 border-green-700 text-green-300"
-          badgeClass="bg-green-600"
-        />
-
-        <TagDropdown
-          label="Sources"
-          category="sources"
-          selected={filters.sources}
-          onToggle={(tag) => toggleTag('sources', tag)}
-          onRemoveFromFilter={(tag) => removeFromFilter('sources', tag)}
-          colorClass="bg-teal-900/50 border-teal-700 text-teal-300"
-          badgeClass="bg-teal-600"
-        />
-
-        <TagDropdown
-          label="Genres"
-          category="genres"
-          selected={filters.genres}
-          onToggle={(tag) => toggleTag('genres', tag)}
-          onRemoveFromFilter={(tag) => removeFromFilter('genres', tag)}
-          colorClass="bg-orange-900/50 border-orange-700 text-orange-300"
-          badgeClass="bg-orange-600"
-        />
+        {TAG_CATEGORIES.map((config) => (
+          <TagDropdown
+            key={config.key}
+            label={config.label}
+            category={config.key}
+            selected={filters[config.key]}
+            onToggle={(tag) => toggleTag(config.key, tag)}
+            onRemoveFromFilter={(tag) => removeFromFilter(config.key, tag)}
+            colorClass={config.dropdownActiveClass}
+            badgeClass={config.badgeClass}
+          />
+        ))}
 
         {/* Collection filter */}
         <CollectionDropdown
@@ -815,7 +758,7 @@ export default function FilterBar({
             />
           )}
 
-          {TAG_CATEGORIES.flatMap((category) =>
+          {TAG_CATEGORY_KEYS.flatMap((category) =>
             filters[category].map((tag) => (
               <FilterPill
                 key={`${category}:${tag}`}
