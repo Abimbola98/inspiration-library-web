@@ -238,7 +238,13 @@ INSERT INTO subjects (name) VALUES
     ('Vehicle / Motorcycle'),
     ('Hands / Body Detail'),
     ('Typography / Graphic'),
-    ('Footwear / Apparel')
+    ('Footwear / Apparel'),
+    ('Food / Drink')
+ON CONFLICT (name) DO NOTHING;
+
+-- Expanded Mediums
+INSERT INTO mediums (name) VALUES
+    ('Film & TV')
 ON CONFLICT (name) DO NOTHING;
 
 -- Expanded Photography & Design Genres
