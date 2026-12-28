@@ -14,6 +14,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
  */
 
 export type TagCategory =
+  | 'artists'
   | 'subjects'
   | 'colours'
   | 'compositions'
@@ -42,6 +43,17 @@ export type TagCategoryConfig = {
 // Single source of truth for all tag categories, their Supabase schema names,
 // and their colour styles across FilterBar, Lightbox, ImageGrid, and BatchTagPanel.
 export const TAG_CATEGORIES: readonly TagCategoryConfig[] = [
+  {
+    key: 'artists',
+    label: 'Artists',
+    junctionTable: 'image_artists',
+    idColumn: 'artist_id',
+    placeholder: 'Gordon Parks, Roger Deakins, Katsuhiro Otomo...',
+    dropdownActiveClass: 'bg-emerald-900/50 border-emerald-700 text-emerald-300',
+    badgeClass: 'bg-emerald-600',
+    pillClass: 'bg-emerald-900/50 text-emerald-300 border-emerald-700',
+    tagClass: 'bg-emerald-900/50 text-emerald-300',
+  },
   {
     key: 'subjects',
     label: 'Subjects',
@@ -162,6 +174,7 @@ export const TAG_CATEGORY_MAP: Record<TagCategory, TagCategoryConfig> = Object.f
 
 export function createEmptyTagValues(): TagValues {
   return {
+    artists: [],
     subjects: [],
     colours: [],
     compositions: [],
@@ -179,7 +192,7 @@ export type Image = {
   id: string;
   filename: string;
   r2_url: string;
-  artist: string | null;
+  artist: string | null; // Legacy text field, kept for backwards compatibility
   source: string | null; // Legacy text field, kept for backwards compatibility
   notes: string | null;
   width: number | null;   // Natural pixel dimensions (added via schema migration);
@@ -187,6 +200,7 @@ export type Image = {
   created_at: string;
   updated_at: string;
   // Populated by joining with junction tables
+  artists?: string[];    // Tag-based artists (photographers, cinematographers, etc.)
   subjects?: string[];
   colours?: string[];
   compositions?: string[];
@@ -197,6 +211,11 @@ export type Image = {
   mediums?: string[];
   sources?: string[];    // Tag-based sources
   genres?: string[];     // Genres
+};
+
+export type Artist = {
+  id: string;
+  name: string;
 };
 
 export type Subject = {

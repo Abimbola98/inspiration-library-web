@@ -117,11 +117,15 @@ export default function TagInput({
     const trimmed = tagName.trim();
     if (!trimmed || selectedTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) return;
 
+    // Match existing tag case-insensitively so saved names match the DB row exactly
+    const existing = allTags.find((t) => t.toLowerCase() === trimmed.toLowerCase());
+    const canonicalName = existing ?? trimmed;
+
     // If it's a new tag, create it in the database
-    if (!allTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+    if (!existing) {
       const { error } = await supabase
         .from(category)
-        .insert({ name: trimmed });
+        .insert({ name: canonicalName });
       
       if (error) {
         console.error('Error creating tag:', error);
@@ -129,10 +133,10 @@ export default function TagInput({
       }
       
       // Add to local list so it shows in future autocomplete
-      setAllTags((prev) => [...prev, trimmed].sort());
+      setAllTags((prev) => [...prev, canonicalName].sort());
     }
 
-    onChange([...selectedTags, trimmed]);
+    onChange([...selectedTags, canonicalName]);
     setInputValue('');
     setSuggestions([]);
     setIsOpen(false);

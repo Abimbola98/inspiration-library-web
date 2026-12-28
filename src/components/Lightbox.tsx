@@ -5,9 +5,8 @@
  * 
  * View and edit image metadata including:
  * - Filename
- * - Artist
  * - Notes
- * - All tag categories defined in src/lib/supabase.ts
+ * - All tag categories defined in src/lib/supabase.ts (including Artists)
  */
 
 import { useEffect, useCallback, useRef, useState } from 'react';
@@ -61,7 +60,6 @@ export default function Lightbox({
 
   // Form state
   const [filename, setFilename] = useState(image.filename || '');
-  const [artist, setArtist] = useState(image.artist || '');
   const [notes, setNotes] = useState(image.notes || '');
   const [tags, setTags] = useState<TagValues>(createEmptyTagValues);
   const [savedTags, setSavedTags] = useState<TagValues>(createEmptyTagValues);
@@ -82,14 +80,17 @@ export default function Lightbox({
   // remounted per image, so state initializers don't re-run on their own)
   useEffect(() => {
     setFilename(image.filename || '');
-    setArtist(image.artist || '');
     setNotes(image.notes || '');
     setIsEditing(false);
     // Reveal immediately if the image is already cached, else wait for onLoad
     setImgLoaded(Boolean(imgRef.current?.complete));
-  }, [image.id, image.filename, image.artist, image.notes]);
+  }, [image.id, image.filename, image.notes]);
 
-  // Fetch existing tags on mount
+  // Keep latest legacy artist value without re-triggering tag fetches on save
+  const legacyArtistRef = useRef(image.artist);
+  legacyArtistRef.current = image.artist;
+
+  // Fetch existing tags on mount or when navigating to a different image
   useEffect(() => {
     let cancelled = false;
 
@@ -102,7 +103,14 @@ export default function Lightbox({
             .from(config.junctionTable)
             .select(`${config.idColumn}, ${config.key}(name)`)
             .eq('image_id', image.id);
-          if (error || !data) return [config.key, [] as string[]] as const;
+          if (error || !data) {
+            // Fall back to legacy text column if image_artists table hasn't been created yet
+            const fallbackArtist = legacyArtistRef.current?.trim();
+            if (config.key === 'artists' && error && fallbackArtist) {
+              return [config.key, [fallbackArtist] as string[]] as const;
+            }
+            return [config.key, [] as string[]] as const;
+          }
           const names = (data as any[])
             .map((row) => row[config.key]?.name)
             .filter(Boolean) as string[];
@@ -202,12 +210,14 @@ export default function Lightbox({
     setLoading(true);
     
     try {
-      // Update main image record
+      const legacyArtist = tags.artists.length > 0 ? tags.artists.join(', ') : null;
+
+      // Update main image record (keep legacy artist column in sync)
       const { error: updateError } = await supabase
         .from('images')
         .update({
           filename: filename || image.filename,
-          artist: artist || null,
+          artist: legacyArtist,
           notes: notes || null,
         })
         .eq('id', image.id);
@@ -251,8 +261,9 @@ export default function Lightbox({
         onUpdate({
           ...image,
           filename: filename || image.filename,
-          artist: artist || null,
+          artist: legacyArtist,
           notes: notes || null,
+          ...tags,
         });
       }
 
@@ -268,7 +279,6 @@ export default function Lightbox({
 
   function handleCancel() {
     setFilename(image.filename || '');
-    setArtist(image.artist || '');
     setNotes(image.notes || '');
     setTags(savedTags);
     setIsEditing(false);
@@ -414,7 +424,7 @@ export default function Lightbox({
             key={image.id}
             ref={imgRef}
             src={image.r2_url}
-            alt={artist || 'Image'}
+            alt={(!tagsLoading ? tags.artists : image.artists ?? []).join(', ') || 'Image'}
             fill
             sizes="(max-width: 768px) 100vw, 66vw"
             priority
@@ -483,17 +493,6 @@ export default function Lightbox({
             {isEditing ? (
               /* Edit Mode */
               <div className="space-y-4">
-                <div>
-                  <label className="text-neutral-400 text-sm block mb-1">Artist</label>
-                  <input
-                    type="text"
-                    value={artist}
-                    onChange={(e) => setArtist(e.target.value)}
-                    className="w-full px-3 py-2 bg-neutral-800 border border-neutral-700 rounded-lg text-white focus:outline-none focus:border-neutral-500"
-                    placeholder="Artist name"
-                  />
-                </div>
-
                 {TAG_CATEGORIES.map((config) => (
                   <div key={config.key}>
                     <label className="text-neutral-400 text-sm block mb-1">{config.label}</label>
@@ -537,13 +536,6 @@ export default function Lightbox({
             ) : (
               /* View Mode */
               <div className="space-y-4 text-sm">
-                {artist && (
-                  <div>
-                    <span className="text-neutral-400 block mb-1">Artist</span>
-                    <span className="text-white">{artist}</span>
-                  </div>
-                )}
-
                 {tagsLoading ? (
                   <div className="flex flex-wrap gap-1.5">
                     {['w-16', 'w-20', 'w-12', 'w-24', 'w-14'].map((w, i) => (
@@ -578,7 +570,7 @@ export default function Lightbox({
                   </div>
                 )}
 
-                {!artist && !notes && !hasAnyTags && !tagsLoading && (
+                {!notes && !hasAnyTags && !tagsLoading && (
                   <p className="text-neutral-500 italic">
                     No metadata yet. Click Edit to add tags and notes.
                   </p>
