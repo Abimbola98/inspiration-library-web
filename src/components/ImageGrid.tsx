@@ -141,6 +141,7 @@ function GridCard({
   }, [src]);
 
   // Hover overlay shows meaningful info (artist / tags), not the raw filename
+  const artistDisplay = image.artists.join(', ');
   const overlayTags = [
     ...image.subjects,
     ...image.colours,
@@ -149,7 +150,7 @@ function GridCard({
     ...image.genres,
     ...image.mediums,
   ].slice(0, 3);
-  const hasOverlayInfo = Boolean(image.artist) || overlayTags.length > 0;
+  const hasOverlayInfo = Boolean(artistDisplay) || overlayTags.length > 0;
 
   const imgState = !loaded
     ? 'opacity-0'
@@ -181,7 +182,7 @@ function GridCard({
       <NextImage
         ref={imgRef}
         src={src}
-        alt={image.artist || 'Image'}
+        alt={artistDisplay || 'Image'}
         width={image.width || 400}
         height={image.height || 400}
         sizes={sizes}
@@ -206,11 +207,11 @@ function GridCard({
         </div>
       )}
 
-      {/* Hover overlay (normal mode) — artist + a few tags */}
+      {/* Hover overlay (normal mode) — artists + a few tags */}
       {!isSelectMode && hasOverlayInfo && (
         <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/40 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col items-start gap-1 p-3 pt-10">
-          {image.artist && (
-            <span className="text-sm font-medium text-white truncate max-w-full">{image.artist}</span>
+          {artistDisplay && (
+            <span className="text-sm font-medium text-white truncate max-w-full">{artistDisplay}</span>
           )}
           {overlayTags.length > 0 && (
             <div className="flex flex-wrap gap-1">
@@ -395,7 +396,9 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     };
   }, [filters.collectionId]);
 
-  async function fetchTagMap(config: TagCategoryConfig): Promise<Map<string, string[]>> {
+  async function fetchTagMap(
+    config: TagCategoryConfig
+  ): Promise<{ map: Map<string, string[]>; available: boolean }> {
     const map = new Map<string, string[]>();
     const chunkSize = 5000;
     let offset = 0;
@@ -411,7 +414,7 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
       if (error) {
         // New taxonomy tables may not exist yet before the SQL migration is run
         console.warn(`Skipping ${config.junctionTable}:`, error.message);
-        return map;
+        return { map, available: false };
       }
       if (!data || data.length === 0) break;
 
@@ -430,7 +433,7 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
       offset += data.length;
     }
 
-    return map;
+    return { map, available: true };
   }
 
   async function fetchImages() {
@@ -463,17 +466,22 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     }
 
     // Fetch all tag relationships in parallel across all categories
-    const tagMaps = new Map(
+    const tagResults = new Map(
       await Promise.all(
         TAG_CATEGORIES.map(async (config) => [config.key, await fetchTagMap(config)] as const)
       )
     );
+    const artistsTableAvailable = tagResults.get('artists')?.available ?? false;
 
     // Combine into images with tags
     const imagesWithTags: ImageWithTags[] = imageData.map((img) => {
       const imgTags = createEmptyTagValues();
       for (const key of TAG_CATEGORY_KEYS) {
-        imgTags[key] = tagMaps.get(key)?.get(img.id) || [];
+        imgTags[key] = tagResults.get(key)?.map.get(img.id) || [];
+      }
+      // Fall back to legacy text column if image_artists hasn't been created yet
+      if (!artistsTableAvailable && imgTags.artists.length === 0 && img.artist?.trim()) {
+        imgTags.artists = [img.artist.trim()];
       }
       return {
         ...img,
@@ -508,15 +516,14 @@ export default function ImageGrid({ refreshKey = 0, collectionView = null }: Ima
     return shuffled;
   }, [images, shuffleSeed, sortMode]);
 
-  // Lower-cased text each image can be found by: artist, filename, notes,
-  // every tag and the names of the collections it's in
+  // Lower-cased text each image can be found by: filename, notes,
+  // every tag (including artists) and the names of the collections it's in
   const searchIndex = useMemo(() => {
     const index = new Map<string, string>();
     for (const img of images) {
       index.set(
         img.id,
         [
-          img.artist,
           img.filename,
           img.notes,
           ...TAG_CATEGORY_KEYS.flatMap((key) => img[key]),

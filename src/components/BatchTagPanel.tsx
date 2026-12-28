@@ -4,7 +4,7 @@
  * BatchTagPanel Component
  * 
  * Fixed panel for acting on several selected images at once:
- * - batch tagging across all tag categories + artist
+ * - batch tagging across all tag categories (including artists)
  * - add to a collection
  * - favourite / unfavourite
  * - delete (confirmation lives in the parent)
@@ -46,7 +46,6 @@ export default function BatchTagPanel({
   busy = false,
 }: BatchTagPanelProps) {
   const { showToast } = useToast();
-  const [artist, setArtist] = useState('');
   const [tags, setTags] = useState<TagValues>(createEmptyTagValues);
   const [loading, setLoading] = useState(false);
   const [showCollections, setShowCollections] = useState(false);
@@ -59,14 +58,6 @@ export default function BatchTagPanel({
     setLoading(true);
 
     try {
-      // Update artist if provided
-      if (artist) {
-        await supabase
-          .from('images')
-          .update({ artist })
-          .in('id', selectedImageIds);
-      }
-
       // Helper function to add tags to images
       async function addTags(
         tableName: string,
@@ -122,8 +113,7 @@ export default function BatchTagPanel({
     }
   }
 
-  const hasChanges =
-    Boolean(artist) || TAG_CATEGORY_KEYS.some((key) => tags[key].length > 0);
+  const hasChanges = TAG_CATEGORY_KEYS.some((key) => tags[key].length > 0);
 
   return (
     <div className="fixed bottom-0 left-0 right-0 z-40 bg-neutral-900 border-t border-neutral-700 p-4 shadow-2xl">
@@ -167,19 +157,7 @@ export default function BatchTagPanel({
         </div>
 
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2.5">
-          {/* Artist */}
-          <div>
-            <label className="text-neutral-400 text-xs block mb-1">Artist</label>
-            <input
-              type="text"
-              value={artist}
-              onChange={(e) => setArtist(e.target.value)}
-              className="w-full px-2 py-1.5 bg-neutral-800 border border-neutral-700 rounded text-white text-sm focus:outline-none focus:border-neutral-500"
-              placeholder="Artist name"
-            />
-          </div>
-
-          {/* All tag categories */}
+          {/* All tag categories (including Artists) */}
           {TAG_CATEGORIES.map((config) => (
             <div key={config.key}>
               <label className="text-neutral-400 text-xs block mb-1">{config.label}</label>

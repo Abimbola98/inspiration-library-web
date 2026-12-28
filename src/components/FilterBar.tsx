@@ -4,8 +4,8 @@
  * FilterBar Component
  * 
  * Sticky filter bar with:
- * - Text search for artist/filename
- * - Tag category filters across all 10 categories
+ * - Text search for artist/tags/filename/notes
+ * - Tag category filters across all 11 categories (including Artists)
  * - AND/OR toggle
  * - Sort menu: shuffle, newest first, oldest first (by date added)
  * - Ability to create and delete tags from filter dropdowns
@@ -118,7 +118,7 @@ function SortMenu({ value, onChange }: { value: SortMode; onChange: (mode: SortM
         aria-expanded={isOpen}
         aria-label={`Sort order: ${current.label}`}
         title={`Sort: ${current.label}`}
-        className="h-[38px] px-2.5 lg:px-1.5 xl:px-2 2xl:px-2.5 bg-neutral-800 border border-yellow-500/70 rounded-lg text-neutral-200 text-sm lg:text-xs xl:text-[13px] 2xl:text-sm whitespace-nowrap hover:border-yellow-400 hover:text-white transition-colors flex items-center gap-1.5"
+        className="h-[38px] px-2.5 xl:px-1.5 2xl:px-2 bg-neutral-800 border border-yellow-500/70 rounded-lg text-neutral-200 text-sm xl:text-xs 2xl:text-[13px] whitespace-nowrap hover:border-yellow-400 hover:text-white transition-colors flex items-center gap-1.5"
       >
         <span className="text-yellow-400 flex items-center">
           <SortIcon path={current.icon} />
@@ -200,6 +200,10 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
   useEffect(() => {
     fetchTags();
   }, [category]);
+
+  useEffect(() => {
+    if (isOpen) fetchTags();
+  }, [isOpen]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -321,7 +325,7 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
     <div ref={ref} className="relative flex-shrink-0">
       <button
         onClick={handleToggle}
-        className={`h-[38px] px-2.5 lg:px-1.5 xl:px-2 2xl:px-2.5 rounded-lg text-sm lg:text-xs xl:text-[13px] 2xl:text-sm whitespace-nowrap border transition-colors flex items-center ${
+        className={`h-[38px] px-2.5 xl:px-1.5 2xl:px-2 rounded-lg text-sm xl:text-xs 2xl:text-[13px] whitespace-nowrap border transition-colors flex items-center ${
           selected.length > 0
             ? colorClass
             : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:border-neutral-600'
@@ -503,7 +507,7 @@ function CollectionDropdown({
         aria-expanded={isOpen}
         aria-label={selectedName ? `Collection filter: ${selectedName}` : 'Filter by collection'}
         title={selectedName ? `Collection: ${selectedName}` : 'Collections'}
-        className={`h-[38px] px-2.5 lg:px-1.5 xl:px-2 2xl:px-2.5 rounded-lg text-sm lg:text-xs xl:text-[13px] 2xl:text-sm whitespace-nowrap border transition-colors flex items-center gap-1.5 ${
+        className={`h-[38px] px-2.5 xl:px-1.5 2xl:px-2 rounded-lg text-sm xl:text-xs 2xl:text-[13px] whitespace-nowrap border transition-colors flex items-center gap-1.5 ${
           selectedId
             ? 'bg-yellow-900/50 border-yellow-500 text-yellow-300'
             : 'bg-neutral-800 border-yellow-500/70 text-neutral-200 hover:border-yellow-400 hover:text-white'
@@ -675,15 +679,15 @@ export default function FilterBar({
 
   return (
     <div className="sticky top-0 z-20 bg-neutral-950 pb-4 pt-2 -mx-4 px-4 md:-mx-8 md:px-8">
-      {/* Main filter row — stays on a single line across desktop widths */}
-      <div className="flex flex-wrap lg:flex-nowrap items-center gap-2 lg:gap-1 xl:gap-1.5 2xl:gap-2">
+      {/* Main filter row — stays on a single line across wide desktop widths (xl+) and wraps cleanly below */}
+      <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 xl:gap-1 2xl:gap-1.5">
         {/* Text search — grows to fill extra width on desktop without creating gaps between buttons */}
-        <div className="relative flex-1 min-w-0 md:min-w-[180px] lg:min-w-[96px] 2xl:max-w-[420px]">
+        <div className="relative flex-1 min-w-0 md:min-w-[180px] xl:min-w-[96px] 2xl:max-w-[420px]">
           <input
             type="text"
             value={filters.searchText}
             onChange={(e) => onChange({ ...filters, searchText: e.target.value })}
-            placeholder="Search tags, notes, collections…"
+            placeholder="Search artists, tags, notes…"
             className="w-full px-3 py-2 pl-9 leading-5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
           />
           <svg
