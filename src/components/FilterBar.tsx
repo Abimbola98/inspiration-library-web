@@ -111,14 +111,14 @@ function SortMenu({ value, onChange }: { value: SortMode; onChange: (mode: SortM
   }
 
   return (
-    <div ref={ref} className="relative flex-shrink-0">
+    <div ref={ref} className="relative flex-shrink-0 xl:flex-auto">
       <button
         onClick={handleToggle}
         aria-haspopup="menu"
         aria-expanded={isOpen}
         aria-label={`Sort order: ${current.label}`}
         title={`Sort: ${current.label}`}
-        className="h-[38px] px-2.5 xl:px-1.5 2xl:px-2 bg-neutral-800 border border-yellow-500/70 rounded-lg text-neutral-200 text-sm xl:text-xs 2xl:text-[13px] whitespace-nowrap hover:border-yellow-400 hover:text-white transition-colors flex items-center gap-1.5"
+        className="w-full h-[40px] px-3 xl:px-2 2xl:px-3 bg-neutral-800 border border-yellow-500/70 rounded-lg text-neutral-200 text-sm xl:text-[13px] 2xl:text-sm whitespace-nowrap hover:border-yellow-400 hover:text-white transition-colors flex items-center justify-center gap-1.5"
       >
         <span className="text-yellow-400 flex items-center">
           <SortIcon path={current.icon} />
@@ -322,10 +322,10 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
   }
 
   return (
-    <div ref={ref} className="relative flex-shrink-0">
+    <div ref={ref} className="relative flex-shrink-0 xl:flex-auto">
       <button
         onClick={handleToggle}
-        className={`h-[38px] px-2.5 xl:px-1.5 2xl:px-2 rounded-lg text-sm xl:text-xs 2xl:text-[13px] whitespace-nowrap border transition-colors flex items-center ${
+        className={`w-full h-[40px] px-3 xl:px-2 2xl:px-3 rounded-lg text-sm xl:text-[13px] 2xl:text-sm whitespace-nowrap border transition-colors flex items-center justify-center ${
           selected.length > 0
             ? colorClass
             : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:border-neutral-600'
@@ -500,14 +500,14 @@ function CollectionDropdown({
   }
 
   return (
-    <div ref={ref} className="relative flex-shrink-0">
+    <div ref={ref} className="relative flex-shrink-0 xl:flex-auto">
       <button
         onClick={handleToggle}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
         aria-label={selectedName ? `Collection filter: ${selectedName}` : 'Filter by collection'}
         title={selectedName ? `Collection: ${selectedName}` : 'Collections'}
-        className={`h-[38px] px-2.5 xl:px-1.5 2xl:px-2 rounded-lg text-sm xl:text-xs 2xl:text-[13px] whitespace-nowrap border transition-colors flex items-center gap-1.5 ${
+        className={`w-full h-[40px] px-3 xl:px-2 2xl:px-3 rounded-lg text-sm xl:text-[13px] 2xl:text-sm whitespace-nowrap border transition-colors flex items-center justify-center gap-1.5 ${
           selectedId
             ? 'bg-yellow-900/50 border-yellow-500 text-yellow-300'
             : 'bg-neutral-800 border-yellow-500/70 text-neutral-200 hover:border-yellow-400 hover:text-white'
@@ -526,7 +526,7 @@ function CollectionDropdown({
             d="M11.049 2.927c.3-.921 1.603-.921 1.902 0l1.519 4.674a1 1 0 00.95.69h4.915c.969 0 1.371 1.24.588 1.81l-3.976 2.888a1 1 0 00-.363 1.118l1.518 4.674c.3.922-.755 1.688-1.538 1.118l-3.976-2.888a1 1 0 00-1.176 0l-3.976 2.888c-.783.57-1.838-.197-1.538-1.118l1.518-4.674a1 1 0 00-.363-1.118L2.98 9.11c-.783-.57-.38-1.81.588-1.81h4.914a1 1 0 00.951-.69l1.519-4.674z"
           />
         </svg>
-        <span className="max-w-[110px] truncate">{selectedName || 'Collections'}</span>
+        <span className="max-w-[96px] 2xl:max-w-[120px] truncate">{selectedName || 'Collections'}</span>
       </button>
 
       {isOpen && (
@@ -681,17 +681,19 @@ export default function FilterBar({
     <div className="sticky top-0 z-20 bg-neutral-950 pb-4 pt-2 -mx-4 px-4 md:-mx-8 md:px-8">
       {/* Main filter row — stays on a single line across wide desktop widths (xl+) and wraps cleanly below */}
       <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 xl:gap-1 2xl:gap-1.5">
-        {/* Text search — grows to fill extra width on desktop without creating gaps between buttons */}
-        <div className="relative flex-1 min-w-0 md:min-w-[180px] xl:min-w-[96px] 2xl:max-w-[420px]">
+        {/* Text search — kept compact on desktop so the filter buttons get the extra width */}
+        <div className="relative flex-1 min-w-0 md:flex-none md:w-48 xl:flex-[0_1_150px] xl:min-w-[110px] 2xl:flex-[0_1_180px]">
           <input
             type="text"
             value={filters.searchText}
             onChange={(e) => onChange({ ...filters, searchText: e.target.value })}
-            placeholder="Search artists, tags, notes…"
-            className="w-full px-3 py-2 pl-9 leading-5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
+            placeholder="Search…"
+            aria-label="Search artists, tags, notes, collections"
+            title="Search artists, tags, notes, collections"
+            className="w-full h-[40px] pl-8 pr-2.5 bg-neutral-800 border border-neutral-700 rounded-lg text-white text-sm placeholder-neutral-500 focus:outline-none focus:border-neutral-500"
           />
           <svg
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500"
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 w-4 h-4 text-neutral-500 pointer-events-none"
             fill="none"
             stroke="currentColor"
             viewBox="0 0 24 24"
@@ -708,7 +710,7 @@ export default function FilterBar({
         {/* Mobile-only Filters toggle (the dropdown cluster collapses behind this) */}
         <button
           onClick={() => setMobileFiltersOpen((open) => !open)}
-          className={`md:hidden flex-shrink-0 px-3 py-2 leading-5 rounded-lg text-sm border transition-colors flex items-center gap-1.5 ${
+          className={`md:hidden flex-shrink-0 h-[40px] px-3 rounded-lg text-sm border transition-colors flex items-center gap-1.5 ${
             mobileFiltersOpen || mobileActiveCount > 0
               ? 'bg-neutral-700 border-neutral-600 text-white'
               : 'bg-neutral-800 border-neutral-700 text-neutral-300'
@@ -750,52 +752,41 @@ export default function FilterBar({
           selectedId={filters.collectionId}
           onSelect={(id) => onChange({ ...filters, collectionId: id })}
         />
-
-        {/* AND/OR toggle */}
-        {hasTagFilters && (
-          <div className="flex-shrink-0 flex items-center bg-neutral-800 rounded-lg p-0.5">
-            <button
-              onClick={() => onChange({ ...filters, filterMode: 'AND' })}
-              className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
-                filters.filterMode === 'AND'
-                  ? 'bg-neutral-600 text-white'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              AND
-            </button>
-            <button
-              onClick={() => onChange({ ...filters, filterMode: 'OR' })}
-              className={`px-2.5 py-1.5 rounded text-xs font-medium transition-colors ${
-                filters.filterMode === 'OR'
-                  ? 'bg-neutral-600 text-white'
-                  : 'text-neutral-400 hover:text-white'
-              }`}
-            >
-              OR
-            </button>
-          </div>
-        )}
         </div>
         {/* End tag/collection cluster */}
 
         {/* Sort: shuffle / newest / oldest */}
         <SortMenu value={sortMode} onChange={onSortChange} />
-
-        {/* Clear filters */}
-        {hasActiveFilters && (
-          <button
-            onClick={clearFilters}
-            className="flex-shrink-0 px-2.5 py-2 leading-5 text-neutral-400 text-sm hover:text-white transition-colors whitespace-nowrap"
-          >
-            Clear
-          </button>
-        )}
       </div>
 
-      {/* Active filter pills */}
+      {/* Active filter pills, AND/OR mode toggle, and Clear action */}
       {hasActiveFilters && (
         <div className="flex flex-wrap items-center gap-2 mt-3">
+          {hasTagFilters && (
+            <div className="flex-shrink-0 flex items-center bg-neutral-800 border border-neutral-700 rounded-lg p-0.5">
+              <button
+                onClick={() => onChange({ ...filters, filterMode: 'AND' })}
+                className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                  filters.filterMode === 'AND'
+                    ? 'bg-neutral-600 text-white'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                AND
+              </button>
+              <button
+                onClick={() => onChange({ ...filters, filterMode: 'OR' })}
+                className={`px-2 py-1 rounded text-xs font-medium transition-colors ${
+                  filters.filterMode === 'OR'
+                    ? 'bg-neutral-600 text-white'
+                    : 'text-neutral-400 hover:text-white'
+                }`}
+              >
+                OR
+              </button>
+            </div>
+          )}
+
           {filters.searchText && (
             <FilterPill
               label={`"${filters.searchText}"`}
@@ -822,6 +813,13 @@ export default function FilterBar({
               />
             ))
           )}
+
+          <button
+            onClick={clearFilters}
+            className="flex-shrink-0 px-2 py-1 text-neutral-400 text-xs hover:text-white transition-colors whitespace-nowrap"
+          >
+            Clear
+          </button>
         </div>
       )}
 
