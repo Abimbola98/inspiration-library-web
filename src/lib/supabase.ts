@@ -16,6 +16,7 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 export type TagCategory =
   | 'artists'
   | 'subjects'
+  | 'poses'
   | 'colours'
   | 'compositions'
   | 'lighting'
@@ -64,6 +65,17 @@ export const TAG_CATEGORIES: readonly TagCategoryConfig[] = [
     badgeClass: 'bg-blue-600',
     pillClass: 'bg-blue-900/50 text-blue-300 border-blue-700',
     tagClass: 'bg-blue-900/50 text-blue-300',
+  },
+  {
+    key: 'poses',
+    label: 'Poses',
+    junctionTable: 'image_poses',
+    idColumn: 'pose_id',
+    placeholder: 'Standing, Seated / Perched, Fighting / Guard Stance...',
+    dropdownActiveClass: 'bg-violet-900/50 border-violet-700 text-violet-300',
+    badgeClass: 'bg-violet-600',
+    pillClass: 'bg-violet-900/50 text-violet-300 border-violet-700',
+    tagClass: 'bg-violet-900/50 text-violet-300',
   },
   {
     key: 'colours',
@@ -176,6 +188,7 @@ export function createEmptyTagValues(): TagValues {
   return {
     artists: [],
     subjects: [],
+    poses: [],
     colours: [],
     compositions: [],
     lighting: [],
@@ -202,6 +215,7 @@ export type Image = {
   // Populated by joining with junction tables
   artists?: string[];    // Tag-based artists (photographers, cinematographers, etc.)
   subjects?: string[];
+  poses?: string[];      // Subject poses / gestures / stances
   colours?: string[];
   compositions?: string[];
   lighting?: string[];
@@ -219,6 +233,11 @@ export type Artist = {
 };
 
 export type Subject = {
+  id: string;
+  name: string;
+};
+
+export type Pose = {
   id: string;
   name: string;
 };
