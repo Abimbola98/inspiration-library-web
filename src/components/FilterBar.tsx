@@ -325,7 +325,7 @@ function TagDropdown({ label, category, selected, onToggle, onRemoveFromFilter, 
     <div ref={ref} className="relative flex-shrink-0 xl:flex-auto">
       <button
         onClick={handleToggle}
-        className={`w-full h-[40px] px-3 xl:px-2 2xl:px-3 rounded-lg text-sm xl:text-[13px] 2xl:text-sm whitespace-nowrap border transition-colors flex items-center justify-center ${
+        className={`w-full h-[40px] px-3 xl:px-1.5 2xl:px-3 rounded-lg text-sm xl:text-[12px] 2xl:text-sm whitespace-nowrap border transition-colors flex items-center justify-center ${
           selected.length > 0
             ? colorClass
             : 'bg-neutral-800 border-neutral-700 text-neutral-300 hover:border-neutral-600'
@@ -682,7 +682,7 @@ export default function FilterBar({
       {/* Main filter row — stays on a single line across wide desktop widths (xl+) and wraps cleanly below */}
       <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 xl:gap-1 2xl:gap-1.5">
         {/* Text search — kept compact on desktop so the filter buttons get the extra width */}
-        <div className="relative flex-1 min-w-0 md:flex-none md:w-48 xl:flex-[0_1_150px] xl:min-w-[110px] 2xl:flex-[0_1_180px]">
+        <div className="relative flex-1 min-w-0 md:flex-none md:w-48 xl:flex-[0_1_130px] xl:min-w-[96px] 2xl:flex-[0_1_180px]">
           <input
             type="text"
             value={filters.searchText}
